@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Bus, Plus, X, Trash2, ExternalLink } from "lucide-react";
+import { Bus, Plus, X, Trash2, ExternalLink, Pencil } from "lucide-react";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -20,7 +20,6 @@ import {
 import { EmptyState } from "@/components/shell/EmptyState";
 import { SortableTable, type Column } from "@/components/shared/SortableTable";
 import { VanBookingSheet, type EmployeeOption } from "./VanBookingSheet";
-import { VanBookingEditDateDialog } from "./VanBookingEditDateDialog";
 import { cancelVanBooking, adminDeleteVanBooking, generateVanDoc } from "@/app/(app)/booking/actions";
 import { GenerateDocButton } from "./GenerateDocButton";
 
@@ -55,7 +54,6 @@ type Props = {
   employees: EmployeeOption[];
   currentEmployeeId: string;
   canEdit: boolean;
-  isAdmin: boolean;
 };
 
 function formatTimeRange(startAt: string, endAt: string) {
@@ -86,11 +84,25 @@ export function VanBookingClient({
   employees,
   currentEmployeeId,
   canEdit,
-  isAdmin,
 }: Props) {
   const router = useRouter();
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [editing, setEditing] = useState<VanBookingRow | null>(null);
+  // Remount the sheet on every open so its fields start from the right booking.
+  const [sheetKey, setSheetKey] = useState(0);
   const [isPending, startTransition] = useTransition();
+
+  function openCreate() {
+    setEditing(null);
+    setSheetKey((k) => k + 1);
+    setSheetOpen(true);
+  }
+
+  function openEdit(b: VanBookingRow) {
+    setEditing(b);
+    setSheetKey((k) => k + 1);
+    setSheetOpen(true);
+  }
 
   function handleCancel(id: string) {
     startTransition(async () => {
@@ -159,15 +171,18 @@ export function VanBookingClient({
         const cancellable = isMine || canEdit;
         return (
           <div className="flex shrink-0 items-center gap-1">
-            {isAdmin && b.status === "booked" && (
-              <VanBookingEditDateDialog
-                bookingId={b.id}
-                vehicleId={b.vehicle_id}
-                destination={b.destination}
-                purpose={b.purpose}
-                startAt={b.start_at}
-                endAt={b.end_at}
-              />
+            {cancellable && b.status === "booked" && (
+              <Button
+                size="icon"
+                variant="ghost"
+                className="text-muted-foreground hover:text-primary"
+                disabled={isPending}
+                aria-label="แก้ไขการจอง"
+                title="แก้ไขการจอง"
+                onClick={() => openEdit(b)}
+              >
+                <Pencil className="h-4 w-4" />
+              </Button>
             )}
             <GenerateDocButton id={b.id} generate={generateVanDoc} label="ออกใบจองรถ" />
             {b.generated_doc_url && (
@@ -253,7 +268,7 @@ export function VanBookingClient({
         </div>
         <Button
           size="sm"
-          onClick={() => setSheetOpen(true)}
+          onClick={openCreate}
           className="shrink-0"
         >
           <Plus className="mr-1 h-4 w-4" /> จอง
@@ -269,11 +284,28 @@ export function VanBookingClient({
 
       {vehicle && (
         <VanBookingSheet
+          key={sheetKey}
           open={sheetOpen}
           onOpenChange={setSheetOpen}
           vehicleId={vehicle.id}
           employees={employees}
           currentEmployeeId={currentEmployeeId}
+          existing={
+            editing
+              ? {
+                  id: editing.id,
+                  requester_id: editing.requester_id,
+                  destination: editing.destination,
+                  purpose: editing.purpose,
+                  start_at: editing.start_at,
+                  end_at: editing.end_at,
+                  has_tollway: editing.has_tollway,
+                  has_fuel: editing.has_fuel,
+                  other_expense: editing.other_expense,
+                  passenger_ids: editing.passengers.map((p) => p.employee_id),
+                }
+              : null
+          }
         />
       )}
     </div>

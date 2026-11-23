@@ -56,6 +56,8 @@ export function CameraBookingClient({ bookings, currentEmployeeId, canEdit }: Pr
   const router = useRouter();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<CameraBookingRow | null>(null);
+  // Remount the sheet on every open so its fields start from the right booking.
+  const [sheetKey, setSheetKey] = useState(0);
   const [isPending, startTransition] = useTransition();
 
   function handleCancel(id: string) {
@@ -117,8 +119,11 @@ export function CameraBookingClient({ bookings, currentEmployeeId, canEdit }: Pr
                 variant="ghost"
                 className="text-muted-foreground hover:text-primary"
                 disabled={isPending}
+                aria-label="แก้ไขการจอง"
+                title="แก้ไขการจอง"
                 onClick={() => {
                   setEditing(b);
+                  setSheetKey((k) => k + 1);
                   setSheetOpen(true);
                 }}
               >
@@ -190,6 +195,7 @@ export function CameraBookingClient({ bookings, currentEmployeeId, canEdit }: Pr
           size="sm"
           onClick={() => {
             setEditing(null);
+            setSheetKey((k) => k + 1);
             setSheetOpen(true);
           }}
           className="shrink-0"
@@ -205,6 +211,7 @@ export function CameraBookingClient({ bookings, currentEmployeeId, canEdit }: Pr
       )}
 
       <CameraBookingSheet
+        key={sheetKey}
         open={sheetOpen}
         onOpenChange={setSheetOpen}
         existing={

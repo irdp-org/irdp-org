@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee } from "@/lib/auth";
+import { canEdit } from "@/lib/rbac";
 import { notify } from "@/lib/notify";
 import { createEvent, updateEvent, deleteEvent } from "@/lib/google-calendar";
 import { generateDocFromTemplate, stampSignatureAtMarker, docIdFromUrl } from "@/lib/google-docs";
@@ -41,6 +42,21 @@ function revalidateAll() {
   revalidatePath("/booking");
   revalidatePath("/calendar");
   revalidatePath("/");
+}
+
+/** Who may edit a booking: the person who made it, or hr/admin. RLS on the
+ * booking tables only lets a requester flip status -> cancelled (their
+ * update's WITH CHECK rejects anything else), so after this check the write
+ * goes through the service role. Only still-"booked" rows are editable. */
+async function authorizeEdit(row: { requester_id: string; status: string } | null) {
+  const employee = await getCurrentEmployee();
+  if (!employee) return { error: "unauthorized" } as const;
+  if (!row) return { error: "ไม่พบรายการจอง" } as const;
+  if (row.requester_id !== employee.id && !canEdit(employee.role)) {
+    return { error: "คุณไม่มีสิทธิ์แก้ไขรายการจองนี้" } as const;
+  }
+  if (row.status !== "booked") return { error: "แก้ไขได้เฉพาะรายการที่ยังไม่ถูกยกเลิก" } as const;
+  return { employee } as const;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -283,16 +299,16 @@ export async function cancelVanBooking(id: string) {
   return { ok: true };
 }
 
-export async function updateVanBooking(
-  id: string,
-  formData: FormData
-) {
-  const employee = await getCurrentEmployee();
-  if (!employee) return { error: "unauthorized" };
-  // Admin-only, deliberately not even hr/the requester themselves — rescheduling
-  // someone else's trip (and the vehicle/driver that comes with it) needs to go
-  // through one gatekeeper, not whoever happens to have hr's broader edit rights.
-  if (employee.role !== "admin") return { error: "เฉพาะแอดมินเท่านั้นที่แก้ไขวันเวลาการจองรถได้" };
+export async function updateVanBooking(id: string, formData: FormData) {
+  const admin = createAdminClient();
+  const { data: current } = await admin
+    .from("van_bookings")
+    .select("requester_id, status, vehicle_id")
+    .eq("id", id)
+    .maybeSingle();
+  const auth = await authorizeEdit(current);
+  if ("error" in auth) return { error: auth.error };
+  if (!current) return { error: "ไม่พบรายการจอง" };
 
   const date = String(formData.get("date") ?? "");
   const startTime = String(formData.get("startTime") ?? "");
@@ -300,7 +316,10 @@ export async function updateVanBooking(
   const endTime = String(formData.get("endTime") ?? "");
   const destination = String(formData.get("destination") ?? "").trim();
   const purpose = String(formData.get("purpose") ?? "").trim() || null;
-  const vehicleId = String(formData.get("vehicleId") ?? "");
+  const passengerIds = [...new Set(formData.getAll("passengerIds").map(String).filter(Boolean))];
+  const hasTollway = formData.get("hasTollway") === "true";
+  const hasFuel = formData.get("hasFuel") === "true";
+  const otherExpense = String(formData.get("otherExpense") ?? "").trim() || null;
 
   if (!date || !startTime || !endTime) return { error: "กรุณากรอกข้อมูลให้ครบ" };
 
@@ -308,25 +327,54 @@ export async function updateVanBooking(
   const endAt = toISO(endDate, endTime);
   if (startAt >= endAt) return { error: "เวลาสิ้นสุดต้องมากกว่าเวลาเริ่ม" };
 
-  if (vehicleId) {
-    const conflict = await getVanConflict(vehicleId, startAt, endAt, id);
-    if (conflict) {
-      const destTxt = conflict.destination ? ` (ปลายทาง: ${conflict.destination})` : "";
-      return {
-        error: `รถตู้ถูกจองไว้แล้วโดย ${conflict.requester_name}${destTxt} (${fmtDatetime(conflict.start_at)} – ${fmtDatetime(conflict.end_at)})`,
-      };
-    }
+  const conflict = await getVanConflict(current.vehicle_id, startAt, endAt, id);
+  if (conflict) {
+    const destTxt = conflict.destination ? ` (ปลายทาง: ${conflict.destination})` : "";
+    return {
+      error: `รถตู้ถูกจองไว้แล้วโดย ${conflict.requester_name}${destTxt} (${fmtDatetime(conflict.start_at)} – ${fmtDatetime(conflict.end_at)})`,
+    };
   }
 
-  const supabase = await createClient();
-  const { error } = await supabase
+  const { error } = await admin
     .from("van_bookings")
-    .update({ destination: destination || null, purpose, start_at: startAt, end_at: endAt })
+    .update({
+      destination: destination || null,
+      purpose,
+      start_at: startAt,
+      end_at: endAt,
+      has_tollway: hasTollway,
+      has_fuel: hasFuel,
+      other_expense: otherExpense,
+    })
     .eq("id", id);
 
   if (error) {
     if (error.code === "23P01") return { error: "รถตู้ถูกจองไว้ในช่วงเวลานั้นแล้ว กรุณาเลือกเวลาอื่น" };
     return { error: error.message };
+  }
+
+  // Passengers: apply the difference so unchanged riders keep their rows.
+  const { data: oldPax } = await admin.from("van_passengers").select("employee_id").eq("booking_id", id);
+  const oldIds = (oldPax ?? []).map((p) => p.employee_id);
+  const removed = oldIds.filter((p) => !passengerIds.includes(p));
+  const added = passengerIds.filter((p) => !oldIds.includes(p));
+  if (removed.length) await admin.from("van_passengers").delete().eq("booking_id", id).in("employee_id", removed);
+  if (added.length) {
+    await admin.from("van_passengers").insert(added.map((pid) => ({ booking_id: id, employee_id: pid })));
+    const dest = destination ? ` ไป${destination}` : "";
+    await Promise.allSettled(
+      added
+        .filter((pid) => pid !== current.requester_id)
+        .map((pid) =>
+          notify({
+            userId: pid,
+            type: "van_booking_passenger",
+            title: "คุณถูกเพิ่มเป็นผู้ร่วมเดินทาง",
+            body: `${auth.employee.full_name} เพิ่มคุณในการจองรถตู้${dest} ${fmtDate(startAt)}`,
+            link: "/booking",
+          })
+        )
+    );
   }
 
   await pushVanToGoogle(id);
@@ -557,8 +605,14 @@ export async function cancelCameraBooking(id: string) {
 }
 
 export async function updateCameraBooking(id: string, formData: FormData) {
-  const employee = await getCurrentEmployee();
-  if (!employee) return { error: "unauthorized" };
+  const admin = createAdminClient();
+  const { data: current } = await admin
+    .from("camera_bookings")
+    .select("requester_id, status")
+    .eq("id", id)
+    .maybeSingle();
+  const auth = await authorizeEdit(current);
+  if ("error" in auth) return { error: auth.error };
 
   const date = String(formData.get("date") ?? "");
   const startTime = String(formData.get("startTime") ?? "");
@@ -581,8 +635,7 @@ export async function updateCameraBooking(id: string, formData: FormData) {
     };
   }
 
-  const supabase = await createClient();
-  const { error } = await supabase
+  const { error } = await admin
     .from("camera_bookings")
     .update({ location, purpose, start_at: startAt, end_at: endAt })
     .eq("id", id);
@@ -815,14 +868,22 @@ export async function adminDeleteRoomBooking(id: string) {
 }
 
 export async function updateRoomBooking(id: string, formData: FormData) {
-  const employee = await getCurrentEmployee();
-  if (!employee) return { error: "unauthorized" };
+  const admin = createAdminClient();
+  const { data: current } = await admin
+    .from("room_bookings")
+    .select("requester_id, status, room_id")
+    .eq("id", id)
+    .maybeSingle();
+  const auth = await authorizeEdit(current);
+  if ("error" in auth) return { error: auth.error };
+  if (!current) return { error: "ไม่พบรายการจอง" };
 
-  const roomId = String(formData.get("roomId") ?? "");
+  const roomId = String(formData.get("roomId") ?? "") || current.room_id;
   const date = String(formData.get("date") ?? "");
   const startTime = String(formData.get("startTime") ?? "");
   const endTime = String(formData.get("endTime") ?? "");
   const title = String(formData.get("title") ?? "").trim() || null;
+  const equipment = formData.getAll("equipment").map(String).filter(Boolean);
 
   if (!date || !startTime || !endTime) return { error: "กรุณากรอกข้อมูลให้ครบ" };
 
@@ -830,20 +891,17 @@ export async function updateRoomBooking(id: string, formData: FormData) {
   const endAt = toISO(date, endTime);
   if (startAt >= endAt) return { error: "เวลาสิ้นสุดต้องมากกว่าเวลาเริ่ม" };
 
-  if (roomId) {
-    const conflict = await getRoomConflict(roomId, startAt, endAt, id);
-    if (conflict) {
-      const titleTxt = conflict.title ? ` หัวข้อ "${conflict.title}"` : "";
-      return {
-        error: `ห้องถูกจองไว้แล้วโดย ${conflict.requester_name}${titleTxt} (${fmtDatetime(conflict.start_at)} – ${fmtDatetime(conflict.end_at)})`,
-      };
-    }
+  const conflict = await getRoomConflict(roomId, startAt, endAt, id);
+  if (conflict) {
+    const titleTxt = conflict.title ? ` หัวข้อ "${conflict.title}"` : "";
+    return {
+      error: `ห้องถูกจองไว้แล้วโดย ${conflict.requester_name}${titleTxt} (${fmtDatetime(conflict.start_at)} – ${fmtDatetime(conflict.end_at)})`,
+    };
   }
 
-  const supabase = await createClient();
-  const { error } = await supabase
+  const { error } = await admin
     .from("room_bookings")
-    .update({ title, start_at: startAt, end_at: endAt })
+    .update({ room_id: roomId, title, start_at: startAt, end_at: endAt, equipment })
     .eq("id", id);
 
   if (error) {
@@ -851,7 +909,7 @@ export async function updateRoomBooking(id: string, formData: FormData) {
     return { error: error.message };
   }
 
-  const { data: room } = await supabase.from("rooms").select("name").eq("id", roomId).single();
+  const { data: room } = await admin.from("rooms").select("name").eq("id", roomId).single();
   await pushRoomToGoogle(id, room?.name ?? null, title, startAt, endAt);
 
   revalidateAll();

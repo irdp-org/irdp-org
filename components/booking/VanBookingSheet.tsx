@@ -9,7 +9,8 @@ import { Input } from "@/components/ui/input";
 import { TimeInput } from "@/components/ui/time-input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { createVanBooking } from "@/app/(app)/booking/actions";
+import { createVanBooking, updateVanBooking } from "@/app/(app)/booking/actions";
+import { toDateInput, toTimeInput } from "./datetime";
 
 export type EmployeeOption = { id: string; full_name: string };
 
@@ -19,31 +20,48 @@ type Props = {
   vehicleId: string;
   employees: EmployeeOption[];
   currentEmployeeId: string;
+  /** Edit mode: the booking being changed. The parent remounts the sheet
+   * (via `key`) each time it opens so these become the initial values. */
+  existing?: {
+    id: string;
+    requester_id: string;
+    destination: string | null;
+    purpose: string | null;
+    start_at: string;
+    end_at: string;
+    has_tollway: boolean;
+    has_fuel: boolean;
+    other_expense: string | null;
+    passenger_ids: string[];
+  } | null;
 };
 
-export function VanBookingSheet({ open, onOpenChange, vehicleId, employees, currentEmployeeId }: Props) {
+export function VanBookingSheet({ open, onOpenChange, vehicleId, employees, currentEmployeeId, existing }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [formError, setFormError] = useState<string | null>(null);
 
   const today = new Date().toISOString().slice(0, 10);
 
-  const [date, setDate] = useState(today);
-  const [endDate, setEndDate] = useState(today);
-  const [startTime, setStartTime] = useState("08:30");
-  const [endTime, setEndTime] = useState("17:00");
-  const [destination, setDestination] = useState("");
-  const [purpose, setPurpose] = useState("");
-  const [passengerIds, setPassengerIds] = useState<string[]>([]);
+  const [date, setDate] = useState(existing ? toDateInput(existing.start_at) : today);
+  const [endDate, setEndDate] = useState(existing ? toDateInput(existing.end_at) : today);
+  const [startTime, setStartTime] = useState(existing ? toTimeInput(existing.start_at) : "08:30");
+  const [endTime, setEndTime] = useState(existing ? toTimeInput(existing.end_at) : "17:00");
+  const [destination, setDestination] = useState(existing?.destination ?? "");
+  const [purpose, setPurpose] = useState(existing?.purpose ?? "");
+  const [passengerIds, setPassengerIds] = useState<string[]>(existing?.passenger_ids ?? []);
   const [search, setSearch] = useState("");
-  const [hasTollway, setHasTollway] = useState(false);
-  const [hasFuel, setHasFuel] = useState(false);
-  const [hasOther, setHasOther] = useState(false);
-  const [otherExpense, setOtherExpense] = useState("");
+  const [hasTollway, setHasTollway] = useState(existing?.has_tollway ?? false);
+  const [hasFuel, setHasFuel] = useState(existing?.has_fuel ?? false);
+  const [hasOther, setHasOther] = useState(!!existing?.other_expense);
+  const [otherExpense, setOtherExpense] = useState(existing?.other_expense ?? "");
 
+  // The requester is the booking's owner (not necessarily the viewer when an
+  // admin edits someone else's trip) and is never listed as a passenger.
+  const ownerId = existing?.requester_id ?? currentEmployeeId;
   const filtered = employees.filter(
     (e) =>
-      e.id !== currentEmployeeId &&
+      e.id !== ownerId &&
       e.full_name.toLowerCase().includes(search.toLowerCase())
   );
 
@@ -70,7 +88,7 @@ export function VanBookingSheet({ open, onOpenChange, vehicleId, employees, curr
   }
 
   function handleClose(v: boolean) {
-    if (!v) reset();
+    if (!v && !existing) reset();
     onOpenChange(v);
   }
 
@@ -90,7 +108,7 @@ export function VanBookingSheet({ open, onOpenChange, vehicleId, employees, curr
     passengerIds.forEach((id) => fd.append("passengerIds", id));
 
     startTransition(async () => {
-      const res = await createVanBooking(fd);
+      const res = existing ? await updateVanBooking(existing.id, fd) : await createVanBooking(fd);
       if (res && "error" in res && res.error) {
         setFormError(res.error);
         return;
@@ -106,7 +124,7 @@ export function VanBookingSheet({ open, onOpenChange, vehicleId, employees, curr
     <Sheet open={open} onOpenChange={handleClose}>
       <SheetContent side="bottom" className="max-h-[92vh] overflow-y-auto rounded-t-2xl">
         <SheetHeader>
-          <SheetTitle>จองรถตู้</SheetTitle>
+          <SheetTitle>{existing ? "แก้ไขการจองรถตู้" : "จองรถตู้"}</SheetTitle>
         </SheetHeader>
 
         <div className="flex flex-col gap-4 px-4 pb-4">
@@ -117,7 +135,7 @@ export function VanBookingSheet({ open, onOpenChange, vehicleId, employees, curr
               <Input
                 type="date"
                 value={date}
-                min={today}
+                min={existing ? undefined : today}
                 onChange={(e) => {
                   setDate(e.target.value);
                   if (endDate < e.target.value) setEndDate(e.target.value);
@@ -264,7 +282,7 @@ export function VanBookingSheet({ open, onOpenChange, vehicleId, employees, curr
             ยกเลิก
           </Button>
           <Button type="button" className="flex-1" disabled={isPending} onClick={handleSubmit}>
-            {isPending ? "กำลังจอง..." : "จองรถตู้"}
+            {isPending ? "กำลังบันทึก..." : existing ? "บันทึก" : "จองรถตู้"}
           </Button>
         </SheetFooter>
       </SheetContent>

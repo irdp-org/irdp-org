@@ -8,7 +8,8 @@ import { Input } from "@/components/ui/input";
 import { TimeInput } from "@/components/ui/time-input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { createRoomBooking } from "@/app/(app)/booking/actions";
+import { createRoomBooking, updateRoomBooking } from "@/app/(app)/booking/actions";
+import { toDateInput, toTimeInput } from "./datetime";
 
 export type RoomOption = { id: string; name: string; size: string | null };
 
@@ -27,25 +28,35 @@ type Props = {
   onOpenChange: (v: boolean) => void;
   rooms: RoomOption[];
   defaultRoomId?: string;
+  /** Edit mode: the booking being changed. The parent remounts the sheet
+   * (via `key`) each time it opens so these become the initial values. */
+  existing?: {
+    id: string;
+    room_id: string;
+    title: string | null;
+    start_at: string;
+    end_at: string;
+    equipment: string[];
+  } | null;
 };
 
-export function RoomBookingSheet({ open, onOpenChange, rooms, defaultRoomId }: Props) {
+export function RoomBookingSheet({ open, onOpenChange, rooms, defaultRoomId, existing }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [formError, setFormError] = useState<string | null>(null);
 
   const today = new Date().toISOString().slice(0, 10);
 
-  const [pickedRoomId, setRoomId] = useState(rooms[0]?.id ?? "");
+  const [pickedRoomId, setRoomId] = useState(existing?.room_id ?? rooms[0]?.id ?? "");
   // This sheet is one persistent instance, so useState's initial value would
   // keep the room from the *first* open. When a room's own "จอง" button opened
   // it, that room always wins over whatever the state last held.
-  const roomId = defaultRoomId ?? pickedRoomId;
-  const [date, setDate] = useState(today);
-  const [startTime, setStartTime] = useState("09:00");
-  const [endTime, setEndTime] = useState("10:00");
-  const [title, setTitle] = useState("");
-  const [equipment, setEquipment] = useState<string[]>([]);
+  const roomId = existing ? pickedRoomId : (defaultRoomId ?? pickedRoomId);
+  const [date, setDate] = useState(existing ? toDateInput(existing.start_at) : today);
+  const [startTime, setStartTime] = useState(existing ? toTimeInput(existing.start_at) : "09:00");
+  const [endTime, setEndTime] = useState(existing ? toTimeInput(existing.end_at) : "10:00");
+  const [title, setTitle] = useState(existing?.title ?? "");
+  const [equipment, setEquipment] = useState<string[]>(existing?.equipment ?? []);
 
   function toggleEquip(item: string) {
     setEquipment((prev) => (prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]));
@@ -62,7 +73,7 @@ export function RoomBookingSheet({ open, onOpenChange, rooms, defaultRoomId }: P
   }
 
   function handleClose(v: boolean) {
-    if (!v) reset();
+    if (!v && !existing) reset();
     onOpenChange(v);
   }
 
@@ -77,7 +88,7 @@ export function RoomBookingSheet({ open, onOpenChange, rooms, defaultRoomId }: P
     equipment.forEach((x) => fd.append("equipment", x));
 
     startTransition(async () => {
-      const res = await createRoomBooking(fd);
+      const res = existing ? await updateRoomBooking(existing.id, fd) : await createRoomBooking(fd);
       if (res && "error" in res && res.error) {
         setFormError(res.error);
         return;
@@ -91,12 +102,12 @@ export function RoomBookingSheet({ open, onOpenChange, rooms, defaultRoomId }: P
     <Sheet open={open} onOpenChange={handleClose}>
       <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto rounded-t-2xl">
         <SheetHeader>
-          <SheetTitle>จองห้องประชุม</SheetTitle>
+          <SheetTitle>{existing ? "แก้ไขการจองห้องประชุม" : "จองห้องประชุม"}</SheetTitle>
         </SheetHeader>
 
         <div className="flex flex-col gap-4 px-4 pb-4">
           {/* Room selector — hidden when room was already chosen from the tab button */}
-          {!defaultRoomId && (
+          {(existing || !defaultRoomId) && (
             <div className="flex flex-col gap-1.5">
               <Label>ห้องประชุม</Label>
               <Select value={roomId} onValueChange={setRoomId}>
@@ -120,7 +131,7 @@ export function RoomBookingSheet({ open, onOpenChange, rooms, defaultRoomId }: P
             <Input
               type="date"
               value={date}
-              min={today}
+              min={existing ? undefined : today}
               onChange={(e) => setDate(e.target.value)}
             />
           </div>
@@ -179,7 +190,7 @@ export function RoomBookingSheet({ open, onOpenChange, rooms, defaultRoomId }: P
             ยกเลิก
           </Button>
           <Button type="button" className="flex-1" disabled={isPending} onClick={handleSubmit}>
-            {isPending ? "กำลังจอง..." : "จองห้อง"}
+            {isPending ? "กำลังบันทึก..." : existing ? "บันทึก" : "จองห้อง"}
           </Button>
         </SheetFooter>
       </SheetContent>

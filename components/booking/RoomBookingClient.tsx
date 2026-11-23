@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { DoorOpen, Plus, X, Trash2, LayoutList, CalendarRange } from "lucide-react";
+import { DoorOpen, Plus, X, Trash2, LayoutList, CalendarRange, Pencil } from "lucide-react";
 import { isToday, isTomorrow } from "date-fns";
 import { formatThaiDate } from "@/lib/format-th";
 import { Button } from "@/components/ui/button";
@@ -71,12 +71,24 @@ export function RoomBookingClient({ bookings, rooms, currentEmployeeId, canEdit 
   const router = useRouter();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [defaultRoomId, setDefaultRoomId] = useState<string | undefined>();
+  const [editing, setEditing] = useState<RoomBookingRow | null>(null);
+  // Remount the sheet on every open so its fields start from the right booking.
+  const [sheetKey, setSheetKey] = useState(0);
   const [isPending, startTransition] = useTransition();
   const [view, setView] = useState<"list" | "timeline">("list");
   const [timelineDate, setTimelineDate] = useState(todayStr());
 
   function openSheet(roomId?: string) {
+    setEditing(null);
     setDefaultRoomId(roomId);
+    setSheetKey((k) => k + 1);
+    setSheetOpen(true);
+  }
+
+  function openEdit(b: RoomBookingRow) {
+    setEditing(b);
+    setDefaultRoomId(undefined);
+    setSheetKey((k) => k + 1);
     setSheetOpen(true);
   }
 
@@ -158,6 +170,19 @@ export function RoomBookingClient({ bookings, rooms, currentEmployeeId, canEdit 
         const cancellable = isMine || canEdit;
         return (
           <div className="flex shrink-0 items-center gap-1">
+            {cancellable && b.status === "booked" && (
+              <Button
+                size="icon"
+                variant="ghost"
+                className="text-muted-foreground hover:text-primary"
+                disabled={isPending}
+                aria-label="แก้ไขการจอง"
+                title="แก้ไขการจอง"
+                onClick={() => openEdit(b)}
+              >
+                <Pencil className="h-4 w-4" />
+              </Button>
+            )}
             <GenerateDocButton id={b.id} generate={generateRoomDoc} label="ออกใบจองห้อง" />
             {cancellable && b.status === "booked" && (
               <AlertDialog>
@@ -293,10 +318,12 @@ export function RoomBookingClient({ bookings, rooms, currentEmployeeId, canEdit 
       )}
 
       <RoomBookingSheet
+        key={sheetKey}
         open={sheetOpen}
         onOpenChange={setSheetOpen}
         rooms={rooms}
         defaultRoomId={defaultRoomId}
+        existing={editing}
       />
     </div>
   );

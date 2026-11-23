@@ -9,6 +9,7 @@ import { TimeInput } from "@/components/ui/time-input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { createCameraBooking, updateCameraBooking } from "@/app/(app)/booking/actions";
+import { toDateInput, toTimeInput } from "./datetime";
 
 type Props = {
   open: boolean;
@@ -21,13 +22,6 @@ type Props = {
     end_at: string;
   } | null;
 };
-
-function toDateInput(iso: string) {
-  return new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
-}
-function toTimeInput(iso: string) {
-  return new Date(iso).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Bangkok" });
-}
 
 export function CameraBookingSheet({ open, onOpenChange, existing }: Props) {
   const router = useRouter();
@@ -93,7 +87,7 @@ export function CameraBookingSheet({ open, onOpenChange, existing }: Props) {
               <Input
                 type="date"
                 value={date}
-                min={today}
+                min={existing ? undefined : today}
                 onChange={(e) => {
                   setDate(e.target.value);
                   if (endDate < e.target.value) setEndDate(e.target.value);
