@@ -47,7 +47,9 @@ function revalidateAll() {
 /** Who may edit a booking: the person who made it, or hr/admin. RLS on the
  * booking tables only lets a requester flip status -> cancelled (their
  * update's WITH CHECK rejects anything else), so after this check the write
- * goes through the service role. Only still-"booked" rows are editable. */
+ * goes through the service role. Requesters may only edit still-"booked" rows;
+ * hr/admin may also correct cancelled/history rows (those skip the clash check
+ * and have no live Google event). */
 async function authorizeEdit(row: { requester_id: string; status: string } | null) {
   const employee = await getCurrentEmployee();
   if (!employee) return { error: "unauthorized" } as const;
@@ -55,8 +57,9 @@ async function authorizeEdit(row: { requester_id: string; status: string } | nul
   if (row.requester_id !== employee.id && !canEdit(employee.role)) {
     return { error: "คุณไม่มีสิทธิ์แก้ไขรายการจองนี้" } as const;
   }
-  if (row.status !== "booked") return { error: "แก้ไขได้เฉพาะรายการที่ยังไม่ถูกยกเลิก" } as const;
-  return { employee } as const;
+  const live = row.status === "booked";
+  if (!live && !canEdit(employee.role)) return { error: "แก้ไขได้เฉพาะรายการที่ยังไม่ถูกยกเลิก" } as const;
+  return { employee, live } as const;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -327,7 +330,7 @@ export async function updateVanBooking(id: string, formData: FormData) {
   const endAt = toISO(endDate, endTime);
   if (startAt >= endAt) return { error: "เวลาสิ้นสุดต้องมากกว่าเวลาเริ่ม" };
 
-  const conflict = await getVanConflict(current.vehicle_id, startAt, endAt, id);
+  const conflict = auth.live ? await getVanConflict(current.vehicle_id, startAt, endAt, id) : null;
   if (conflict) {
     const destTxt = conflict.destination ? ` (ปลายทาง: ${conflict.destination})` : "";
     return {
@@ -364,7 +367,7 @@ export async function updateVanBooking(id: string, formData: FormData) {
     const dest = destination ? ` ไป${destination}` : "";
     await Promise.allSettled(
       added
-        .filter((pid) => pid !== current.requester_id)
+        .filter((pid) => auth.live && pid !== current.requester_id)
         .map((pid) =>
           notify({
             userId: pid,
@@ -627,7 +630,7 @@ export async function updateCameraBooking(id: string, formData: FormData) {
   const endAt = toISO(endDate, endTime);
   if (startAt >= endAt) return { error: "เวลาสิ้นสุดต้องมากกว่าเวลาเริ่ม" };
 
-  const conflict = await getCameraConflict(startAt, endAt, id);
+  const conflict = auth.live ? await getCameraConflict(startAt, endAt, id) : null;
   if (conflict) {
     const purposeTxt = conflict.purpose ? ` (งาน: ${conflict.purpose})` : "";
     return {
@@ -891,7 +894,7 @@ export async function updateRoomBooking(id: string, formData: FormData) {
   const endAt = toISO(date, endTime);
   if (startAt >= endAt) return { error: "เวลาสิ้นสุดต้องมากกว่าเวลาเริ่ม" };
 
-  const conflict = await getRoomConflict(roomId, startAt, endAt, id);
+  const conflict = auth.live ? await getRoomConflict(roomId, startAt, endAt, id) : null;
   if (conflict) {
     const titleTxt = conflict.title ? ` หัวข้อ "${conflict.title}"` : "";
     return {

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import {
   startOfMonth,
   endOfMonth,
@@ -13,11 +14,26 @@ import {
   addMonths,
   subMonths,
 } from "date-fns";
-import { ChevronLeft, ChevronRight, Bus, DoorOpen, Camera } from "lucide-react";
+import { ChevronLeft, ChevronRight, Bus, DoorOpen, Camera, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { formatThaiDate } from "@/lib/format-th";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { VanBookingSheet, type EmployeeOption } from "./VanBookingSheet";
+import { RoomBookingSheet, type RoomOption } from "./RoomBookingSheet";
+import { CameraBookingSheet } from "./CameraBookingSheet";
+import { adminDeleteVanBooking, adminDeleteRoomBooking, adminDeleteCameraBooking } from "@/app/(app)/booking/actions";
 
 export type BookingEvent = {
   id: string;
@@ -28,6 +44,22 @@ export type BookingEvent = {
   end_at: string;
   requester: string;
   status: string;
+  requester_id: string;
+  /** Payloads that prefill the edit sheets (only the one matching `type` is set). */
+  van?: {
+    id: string;
+    requester_id: string;
+    destination: string | null;
+    purpose: string | null;
+    start_at: string;
+    end_at: string;
+    has_tollway: boolean;
+    has_fuel: boolean;
+    other_expense: string | null;
+    passenger_ids: string[];
+  };
+  room?: { id: string; room_id: string; title: string | null; start_at: string; end_at: string; equipment: string[] };
+  camera?: { id: string; location: string | null; purpose: string | null; start_at: string; end_at: string };
   /** Extra label:value lines shown in the day-detail dialog (passengers, equipment, expenses, etc.) */
   detailLines?: { label: string; value: string }[];
 };
@@ -45,9 +77,45 @@ function timeLabel(iso: string) {
   return new Date(iso).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: TZ });
 }
 
-export function BookingCalendar({ events }: { events: BookingEvent[] }) {
+type Props = {
+  events: BookingEvent[];
+  vehicleId: string | null;
+  employees: EmployeeOption[];
+  rooms: RoomOption[];
+  currentEmployeeId: string;
+  canEdit: boolean;
+};
+
+export function BookingCalendar({ events, vehicleId, employees, rooms, currentEmployeeId, canEdit }: Props) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
   const [month, setMonth] = useState(() => new Date());
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [editing, setEditing] = useState<BookingEvent | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  // Requesters may edit their own live bookings; hr/admin may edit anything,
+  // including cancelled/history rows that no list shows. Delete is hr/admin only
+  // (same rule as the trash button in each list). The server re-checks both.
+  const canEditEvent = (ev: BookingEvent) =>
+    canEdit || (ev.requester_id === currentEmployeeId && ev.status === "booked");
+
+  function handleDelete(ev: BookingEvent) {
+    setDeleteError(null);
+    startTransition(async () => {
+      const res =
+        ev.type === "van"
+          ? await adminDeleteVanBooking(ev.id)
+          : ev.type === "room"
+            ? await adminDeleteRoomBooking(ev.id)
+            : await adminDeleteCameraBooking(ev.id);
+      if (res && "error" in res && res.error) {
+        setDeleteError(res.error);
+        return;
+      }
+      router.refresh();
+    });
+  }
 
   const gridStart = startOfWeek(startOfMonth(month), { weekStartsOn: 1 });
   const gridEnd = endOfWeek(endOfMonth(month), { weekStartsOn: 1 });
@@ -129,7 +197,7 @@ export function BookingCalendar({ events }: { events: BookingEvent[] }) {
       </div>
 
       {/* Day detail */}
-      <Dialog open={!!selectedDay} onOpenChange={(o) => !o && setSelectedDay(null)}>
+      <Dialog open={!!selectedDay && selectedEvents.length > 0} onOpenChange={(o) => !o && setSelectedDay(null)}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
@@ -153,7 +221,7 @@ export function BookingCalendar({ events }: { events: BookingEvent[] }) {
                     <Camera className="h-4 w-4 text-accent-foreground" />
                   )}
                 </div>
-                <div className="flex min-w-0 flex-col gap-0.5">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <p className="font-medium text-foreground">{ev.title}</p>
                   <p className="text-xs text-muted-foreground">
                     {ev.sub} · {timeLabel(ev.start_at)}–{timeLabel(ev.end_at)}
@@ -172,11 +240,87 @@ export function BookingCalendar({ events }: { events: BookingEvent[] }) {
                     </div>
                   )}
                 </div>
+                {(canEditEvent(ev) || canEdit) && (
+                  <div className="flex shrink-0 items-center">
+                    {canEditEvent(ev) && (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8 text-muted-foreground hover:text-primary"
+                        disabled={isPending}
+                        aria-label="แก้ไขการจอง"
+                        title="แก้ไขการจอง"
+                        onClick={() => {
+                          setSelectedDay(null);
+                          setEditing(ev);
+                        }}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                    )}
+                    {canEdit && (
+                      <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-8 w-8 text-muted-foreground hover:text-danger"
+                            disabled={isPending}
+                            aria-label="ลบรายการ"
+                            title="ลบรายการ"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>ลบรายการจอง</AlertDialogTitle>
+                            <AlertDialogDescription>
+                              ลบ &ldquo;{ev.title}&rdquo; ({ev.sub}) ออกจากระบบถาวร ไม่สามารถกู้คืนได้
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>ยกเลิก</AlertDialogCancel>
+                            <AlertDialogAction className="bg-danger hover:bg-danger/90" onClick={() => handleDelete(ev)}>
+                              ลบถาวร
+                            </AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
+            {deleteError && <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{deleteError}</p>}
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Edit sheets — mounted per click so fields start from that booking */}
+      {editing?.type === "van" && editing.van && vehicleId && (
+        <VanBookingSheet
+          key={editing.id}
+          open
+          onOpenChange={(v) => !v && setEditing(null)}
+          vehicleId={vehicleId}
+          employees={employees}
+          currentEmployeeId={currentEmployeeId}
+          existing={editing.van}
+        />
+      )}
+      {editing?.type === "room" && editing.room && (
+        <RoomBookingSheet
+          key={editing.id}
+          open
+          onOpenChange={(v) => !v && setEditing(null)}
+          rooms={rooms}
+          existing={editing.room}
+        />
+      )}
+      {editing?.type === "camera" && editing.camera && (
+        <CameraBookingSheet key={editing.id} open onOpenChange={(v) => !v && setEditing(null)} existing={editing.camera} />
+      )}
     </div>
   );
 }

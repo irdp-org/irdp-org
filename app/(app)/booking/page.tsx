@@ -219,6 +219,19 @@ export default async function BookingPage({
       return {
         id: b.id,
         type: "van" as const,
+        requester_id: b.requester_id,
+        van: {
+          id: b.id,
+          requester_id: b.requester_id,
+          destination: b.destination,
+          purpose: b.purpose,
+          start_at: b.start_at,
+          end_at: b.end_at,
+          has_tollway: b.has_tollway,
+          has_fuel: b.has_fuel,
+          other_expense: b.other_expense,
+          passenger_ids: (calPassengersRaw ?? []).filter((p) => p.booking_id === b.id).map((p) => p.employee_id),
+        },
         title: b.destination || b.purpose || "จองรถ",
         sub: vehicleInfo?.name ?? "รถตู้",
         start_at: b.start_at,
@@ -235,6 +248,15 @@ export default async function BookingPage({
     ...(calRoom ?? []).map((b) => ({
       id: b.id,
       type: "room" as const,
+      requester_id: b.requester_id,
+      room: {
+        id: b.id,
+        room_id: b.room_id,
+        title: b.title,
+        start_at: b.start_at,
+        end_at: b.end_at,
+        equipment: b.equipment ?? [],
+      },
       title: b.title || "จองห้อง",
       sub: roomNameById.get(b.room_id) ?? "ห้องประชุม",
       start_at: b.start_at,
@@ -246,6 +268,8 @@ export default async function BookingPage({
     ...(calCamera ?? []).map((b) => ({
       id: b.id,
       type: "camera" as const,
+      requester_id: b.requester_id,
+      camera: { id: b.id, location: b.location, purpose: b.purpose, start_at: b.start_at, end_at: b.end_at },
       title: b.purpose || "จองกล้อง",
       sub: b.location || "กล้องประชาสัมพันธ์",
       start_at: b.start_at,
@@ -345,7 +369,14 @@ export default async function BookingPage({
           </TabsList>
 
           <TabsContent value="calendar">
-            <BookingCalendar events={calendarEvents} />
+            <BookingCalendar
+              events={calendarEvents}
+              vehicleId={vehicleInfo?.id ?? null}
+              employees={employeeOptions}
+              rooms={roomOptions}
+              currentEmployeeId={employee.id}
+              canEdit={userCanEdit}
+            />
           </TabsContent>
 
           <TabsContent value="van">
