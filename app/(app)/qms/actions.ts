@@ -91,11 +91,127 @@ export async function uploadQmsDocument(formData: FormData) {
         .eq("id", existingActive.id);
     }
 
+    // Optional editable Word/Excel for a form — the document itself is already
+    // saved, so a failure here is reported but doesn't undo the upload.
+    const editable = formData.get("editableFile") as File | null;
+    if (editable && editable.size > 0 && docTypeCode === "FM") {
+      const res = await attachEditableFile(inserted.id, editable, null, employee.id);
+      if (res.error) {
+        revalidatePath("/qms");
+        return { error: `อัปโหลดเอกสารแล้ว แต่แนบไฟล์ Word/Excel ไม่สำเร็จ: ${res.error}` };
+      }
+    }
+
     revalidatePath("/qms");
     return {};
   } catch (err) {
     console.error("[qms] upload failed", err);
     return { error: "อัปโหลดไม่สำเร็จ" };
+  }
+}
+
+// ── Editable source files (Word / Excel) for forms ──────────────────────────
+// The published copy of a form is a view-only PDF; the .docx/.xlsx rides along
+// as a private Drive file served only via /api/qms/files/[id].
+const EDITABLE_MIME: Record<string, string> = {
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  doc: "application/msword",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  xls: "application/vnd.ms-excel",
+};
+const EDITABLE_MAX_BYTES = 20 * 1024 * 1024;
+
+function extOf(name: string): string {
+  return name.split(".").pop()?.toLowerCase() ?? "";
+}
+
+/** Strip characters that are illegal in file names; keeps Thai text intact. */
+function safeFileName(s: string): string {
+  return s.replace(/[\\/:*?"<>|\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** Upload one editable file for an existing document. Shared by the upload
+ * dialog (right after the PDF) and the per-row attach button. */
+async function attachEditableFile(
+  documentId: string,
+  file: File,
+  label: string | null,
+  uploadedBy: string
+): Promise<{ error?: string }> {
+  const ext = extOf(file.name);
+  const mime = EDITABLE_MIME[ext];
+  if (!mime) return { error: "รองรับเฉพาะไฟล์ Word (.docx/.doc) หรือ Excel (.xlsx/.xls)" };
+  if (file.size === 0) return { error: "ไฟล์ว่างเปล่า" };
+  if (file.size > EDITABLE_MAX_BYTES) return { error: "ไฟล์ใหญ่เกิน 20 MB" };
+
+  const admin = createAdminClient();
+  const { data: doc } = await admin
+    .from("qms_documents")
+    .select("doc_code, title, doc_type, doc_type_code")
+    .eq("id", documentId)
+    .single();
+  if (!doc) return { error: "ไม่พบเอกสาร" };
+  if ((doc.doc_type_code ?? (doc.doc_type === "form" ? "FM" : null)) !== "FM") {
+    return { error: "แนบไฟล์แก้ไขได้เฉพาะแบบฟอร์ม (FM)" };
+  }
+
+  const downloadName = `${safeFileName(`${doc.doc_code} ${doc.title}${label ? ` (${label})` : ""}`)}.${ext}`;
+  const folderId = await getOrCreatePath([ROOT_FOLDER, "ไฟล์แก้ไขได้", doc.doc_code]);
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const uploaded = await uploadToDrive(buffer, downloadName, mime, folderId, { publicLink: false });
+
+  const { count } = await admin
+    .from("qms_document_files")
+    .select("id", { count: "exact", head: true })
+    .eq("document_id", documentId);
+
+  const { error } = await admin.from("qms_document_files").insert({
+    document_id: documentId,
+    label,
+    file_name: downloadName,
+    mime_type: mime,
+    google_file_id: uploaded.id,
+    file_size_bytes: file.size,
+    sort_order: count ?? 0,
+    uploaded_by: uploadedBy,
+  });
+  if (error) {
+    await deleteFromDrive(uploaded.id);
+    return { error: error.message };
+  }
+  return {};
+}
+
+/** DCC attaches a Word/Excel file to a form (formData: file, label?). */
+export async function attachQmsEditableFile(documentId: string, formData: FormData) {
+  try {
+    const employee = await assertDcc();
+    const file = formData.get("file") as File | null;
+    if (!file) return { error: "กรุณาเลือกไฟล์" };
+    const label = String(formData.get("label") ?? "").trim() || null;
+    const res = await attachEditableFile(documentId, file, label, employee.id);
+    if (res.error) return res;
+    revalidatePath("/qms");
+    return {};
+  } catch (err) {
+    console.error("[qms] attach editable file failed", err);
+    return { error: "แนบไฟล์ไม่สำเร็จ" };
+  }
+}
+
+export async function removeQmsEditableFile(fileId: string) {
+  try {
+    await assertDcc();
+    const admin = createAdminClient();
+    const { data: row } = await admin.from("qms_document_files").select("google_file_id").eq("id", fileId).maybeSingle();
+    if (!row) return { error: "ไม่พบไฟล์" };
+    const { error } = await admin.from("qms_document_files").delete().eq("id", fileId);
+    if (error) return { error: error.message };
+    await deleteFromDrive(row.google_file_id);
+    revalidatePath("/qms");
+    return {};
+  } catch {
+    return { error: "ไม่มีสิทธิ์" };
   }
 }
 
@@ -117,8 +233,10 @@ export async function obsoleteQmsDocument(id: string) {
 export async function deleteQmsDocument(id: string, googleFileId: string) {
   try {
     await assertDcc();
-    await deleteFromDrive(googleFileId);
     const admin = createAdminClient();
+    const { data: extra } = await admin.from("qms_document_files").select("google_file_id").eq("document_id", id);
+    await deleteFromDrive(googleFileId);
+    for (const f of extra ?? []) await deleteFromDrive(f.google_file_id);
     const { error } = await admin.from("qms_documents").delete().eq("id", id);
     if (error) return { error: error.message };
     revalidatePath("/qms");

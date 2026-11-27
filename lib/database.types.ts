@@ -318,6 +318,31 @@ export interface Database {
           dar_id?: string | null;
         }
       >;
+      qms_document_files: TableShape<
+        {
+          id: string;
+          document_id: string;
+          label: string | null;
+          file_name: string;
+          mime_type: string;
+          google_file_id: string;
+          file_size_bytes: number | null;
+          sort_order: number;
+          uploaded_by: string | null;
+          created_at: string;
+        },
+        {
+          id?: string;
+          document_id: string;
+          label?: string | null;
+          file_name: string;
+          mime_type: string;
+          google_file_id: string;
+          file_size_bytes?: number | null;
+          sort_order?: number;
+          uploaded_by?: string | null;
+        }
+      >;
       qms_document_controllers: TableShape<
         { employee_id: string; added_at: string },
         { employee_id: string }

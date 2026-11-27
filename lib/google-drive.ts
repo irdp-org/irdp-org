@@ -79,7 +79,8 @@ export async function uploadToDrive(
   buffer: Buffer,
   filename: string,
   mimeType: string,
-  parentId: string = DRIVE_FOLDER_ID
+  parentId: string = DRIVE_FOLDER_ID,
+  opts: { publicLink?: boolean } = {}
 ): Promise<DriveUpload> {
   const drive = driveClient();
 
@@ -92,12 +93,15 @@ export async function uploadToDrive(
 
   const id = res.data.id!;
   // Anyone with the link can view (images are non-sensitive envelopes; adjust
-  // to domain-restricted if needed).
-  await drive.permissions.create({
-    fileId: id,
-    requestBody: { role: "reader", type: "anyone" },
-    supportsAllDrives: true,
-  });
+  // to domain-restricted if needed). Pass publicLink:false for files that must
+  // only be served through the app (e.g. editable QMS Word/Excel sources).
+  if (opts.publicLink !== false) {
+    await drive.permissions.create({
+      fileId: id,
+      requestBody: { role: "reader", type: "anyone" },
+      supportsAllDrives: true,
+    });
+  }
 
   return {
     id,

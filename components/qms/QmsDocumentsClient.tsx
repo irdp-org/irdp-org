@@ -10,6 +10,8 @@ import {
   Trash2,
   Users,
   X,
+  Download,
+  Paperclip,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,11 +19,25 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { uploadQmsDocument, obsoleteQmsDocument, deleteQmsDocument, addDcc, removeDcc } from "@/app/(app)/qms/actions";
+import {
+  uploadQmsDocument,
+  obsoleteQmsDocument,
+  deleteQmsDocument,
+  addDcc,
+  removeDcc,
+  attachQmsEditableFile,
+  removeQmsEditableFile,
+} from "@/app/(app)/qms/actions";
 import type { QmsDocTypeT, QmsDocTypeCodeT, QmsDocStatusT } from "@/lib/database.types";
 import { DOC_TYPE_CODE_LABEL, PROCESS_LABEL } from "@/lib/qms-dar";
 
+/** Editable Word/Excel source of a form; downloaded via /api/qms/files/[id]. */
+export type QmsDocFile = { id: string; label: string | null; file_name: string };
+
+const fileKind = (f: QmsDocFile) => (/\.xlsx?$/i.test(f.file_name) ? "Excel" : "Word");
+
 export type QmsDocRow = {
+  files: QmsDocFile[];
   id: string;
   doc_code: string;
   title: string;
@@ -158,6 +174,14 @@ export function QmsDocumentsClient({
     () => typeScopedDocs.filter((d) => activeType === ALL_TAB || docTypeCodeOf(d) === activeType),
     [typeScopedDocs, activeType]
   );
+
+  function handleRemoveFile(fileId: string) {
+    startTransition(async () => {
+      const res = await removeQmsEditableFile(fileId);
+      if (res?.error) setError(res.error);
+      router.refresh();
+    });
+  }
 
   function handleObsolete(id: string) {
     startTransition(async () => {
@@ -312,6 +336,38 @@ export function QmsDocumentsClient({
                     {new Date(doc.effective_date).toLocaleDateString("th-TH", { year: "numeric", month: "long", day: "numeric" })}
                     {doc.file_size_bytes ? ` · ${formatFileSize(doc.file_size_bytes)}` : ""}
                   </p>
+                  {(doc.files.length > 0 || (isDcc && docTypeCodeOf(doc) === "FM")) && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      {doc.files.map((f) => (
+                        <span key={f.id} className="inline-flex items-center overflow-hidden rounded-lg border border-primary/30 bg-primary/5">
+                          <a
+                            href={`/api/qms/files/${f.id}`}
+                            download
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-primary hover:bg-primary/10"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            ดาวน์โหลด {fileKind(f)}
+                            {f.label ? ` · ${f.label}` : ""}
+                          </a>
+                          {isDcc && (
+                            <button
+                              type="button"
+                              disabled={isPending}
+                              aria-label="ลบไฟล์แนบ"
+                              title="ลบไฟล์แนบ"
+                              onClick={() => handleRemoveFile(f.id)}
+                              className="border-l border-primary/20 px-1.5 py-1.5 text-muted-foreground/60 hover:text-danger"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          )}
+                        </span>
+                      ))}
+                      {isDcc && docTypeCodeOf(doc) === "FM" && (
+                        <AttachEditableButton documentId={doc.id} hasFiles={doc.files.length > 0} onError={setError} />
+                      )}
+                    </div>
+                  )}
                   {isDcc && doc.status === "active" && (
                     <div className="mt-1.5 flex items-center gap-2">
                       <Button type="button" variant="ghost" size="sm" className="text-xs" disabled={isPending} onClick={() => handleObsolete(doc.id)}>
@@ -364,6 +420,48 @@ export function QmsDocumentsClient({
         />
       )}
     </div>
+  );
+}
+
+/** DCC: pick a .docx/.xlsx and attach it to a form straight from the list. */
+function AttachEditableButton({
+  documentId,
+  hasFiles,
+  onError,
+}: {
+  documentId: string;
+  hasFiles: boolean;
+  onError: (msg: string | null) => void;
+}) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+
+  function handlePick(e: React.ChangeEvent<HTMLInputElement>) {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.set("file", file);
+    onError(null);
+    startTransition(async () => {
+      const res = await attachQmsEditableFile(documentId, fd);
+      if (res?.error) onError(res.error);
+      input.value = "";
+      router.refresh();
+    });
+  }
+
+  return (
+    <label
+      className={cn(
+        "inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border px-2.5 py-1.5 text-xs text-muted-foreground hover:text-foreground",
+        isPending && "pointer-events-none opacity-60"
+      )}
+    >
+      <Paperclip className="h-3.5 w-3.5" />
+      {isPending ? "กำลังอัปโหลด..." : hasFiles ? "เพิ่มไฟล์ Word/Excel" : "แนบไฟล์ Word/Excel"}
+      <input type="file" accept=".doc,.docx,.xls,.xlsx" className="hidden" onChange={handlePick} />
+    </label>
   );
 }
 
@@ -456,6 +554,18 @@ function UploadDialog({
               className="text-sm text-muted-foreground file:mr-2 file:rounded-lg file:border-0 file:bg-primary/10 file:px-3 file:py-1 file:text-xs file:font-medium file:text-primary"
             />
           </div>
+          {docTypeCode === "FM" && (
+            <div className="flex flex-col gap-1.5">
+              <Label>ไฟล์ Word / Excel สำหรับดาวน์โหลด (ไม่บังคับ)</Label>
+              <input
+                name="editableFile"
+                type="file"
+                accept=".doc,.docx,.xls,.xlsx"
+                className="text-sm text-muted-foreground file:mr-2 file:rounded-lg file:border-0 file:bg-primary/10 file:px-3 file:py-1 file:text-xs file:font-medium file:text-primary"
+              />
+              <p className="text-xs text-muted-foreground">พนักงานจะเห็นปุ่มดาวน์โหลดไฟล์นี้ในรายการ (ไฟล์ PDF ด้านบนยังเป็นแบบดูอย่างเดียว)</p>
+            </div>
+          )}
           <p className="text-xs text-muted-foreground">
             ถ้ารหัสเอกสารนี้มีเวอร์ชันที่ &ldquo;ใช้งาน&rdquo; อยู่แล้ว ระบบจะเปลี่ยนเวอร์ชันเดิมเป็น &ldquo;ถูกแทนที่แล้ว&rdquo; อัตโนมัติ (ไม่ลบของเดิม)
           </p>

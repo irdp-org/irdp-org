@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee } from "@/lib/auth";
 import { isAdmin } from "@/lib/rbac";
 import { PageHeader } from "@/components/shell/PageHeader";
-import { QmsDocumentsClient, type QmsDocRow } from "@/components/qms/QmsDocumentsClient";
+import { QmsDocumentsClient, type QmsDocRow, type QmsDocFile } from "@/components/qms/QmsDocumentsClient";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +21,7 @@ export default async function QmsPage() {
     isDcc = !!data;
   }
 
-  const [{ data: docs }, { data: departments }] = await Promise.all([
+  const [{ data: docs }, { data: departments }, { data: fileRows }] = await Promise.all([
     supabase
       .from("qms_documents")
       .select(
@@ -30,7 +30,16 @@ export default async function QmsPage() {
       .order("doc_code")
       .order("created_at", { ascending: false }),
     supabase.from("departments").select("id, name").order("name"),
+    // google_file_id deliberately not selected — the client only needs an id to
+    // hit /api/qms/files/[id].
+    supabase.from("qms_document_files").select("id, document_id, label, file_name, sort_order").order("sort_order"),
   ]);
+
+  const filesByDoc = new Map<string, QmsDocFile[]>();
+  for (const f of fileRows ?? []) {
+    filesByDoc.set(f.document_id, [...(filesByDoc.get(f.document_id) ?? []), f]);
+  }
+  const docsWithFiles = ((docs ?? []) as Omit<QmsDocRow, "files">[]).map((d) => ({ ...d, files: filesByDoc.get(d.id) ?? [] }));
 
   let controllers: { employee_id: string; full_name: string }[] = [];
   if (isDcc) {
@@ -53,7 +62,7 @@ export default async function QmsPage() {
       />
       <div className="px-4 md:px-6">
         <QmsDocumentsClient
-          docs={(docs ?? []) as QmsDocRow[]}
+          docs={docsWithFiles}
           departments={departments ?? []}
           isDcc={isDcc}
           isAdmin={isAdmin(employee.role)}
