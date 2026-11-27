@@ -18,13 +18,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { uploadQmsDocument, obsoleteQmsDocument, deleteQmsDocument, addDcc, removeDcc } from "@/app/(app)/qms/actions";
-import type { QmsDocTypeT, QmsDocStatusT } from "@/lib/database.types";
+import type { QmsDocTypeT, QmsDocTypeCodeT, QmsDocStatusT } from "@/lib/database.types";
+import { DOC_TYPE_CODE_LABEL } from "@/lib/qms-dar";
 
 export type QmsDocRow = {
   id: string;
   doc_code: string;
   title: string;
   doc_type: QmsDocTypeT;
+  /** QM/PM/WI/FM/SD — null only on rows uploaded before DAR existed. */
+  doc_type_code: QmsDocTypeCodeT | null;
+  process_code: string | null;
   department_id: string;
   version: string;
   status: QmsDocStatusT;
@@ -36,11 +40,22 @@ export type QmsDocRow = {
   created_at: string;
 };
 
-const DOC_TYPE_LABEL: Record<QmsDocTypeT, string> = {
-  manual: "คู่มือคุณภาพ",
-  procedure: "ระเบียบปฏิบัติงาน",
-  work_instruction: "วิธีปฏิบัติงาน",
-  form: "ฟอร์ม",
+// Older rows only carry the legacy doc_type (which folds SD into "form").
+const LEGACY_TO_CODE: Record<QmsDocTypeT, QmsDocTypeCodeT> = {
+  manual: "QM",
+  procedure: "PM",
+  work_instruction: "WI",
+  form: "FM",
+};
+const docTypeCodeOf = (d: QmsDocRow): QmsDocTypeCodeT => d.doc_type_code ?? LEGACY_TO_CODE[d.doc_type];
+
+const TYPE_CODES: QmsDocTypeCodeT[] = ["QM", "PM", "WI", "FM", "SD"];
+const TYPE_SHORT: Record<QmsDocTypeCodeT, string> = {
+  QM: "คู่มือคุณภาพ",
+  PM: "ระเบียบปฏิบัติงาน",
+  WI: "วิธีปฏิบัติงาน",
+  FM: "แบบฟอร์ม",
+  SD: "เอกสารประกอบ",
 };
 
 const STATUS_LABEL: Record<QmsDocStatusT, string> = {
@@ -80,6 +95,7 @@ export function QmsDocumentsClient({
 }) {
   const router = useRouter();
   const [activeDept, setActiveDept] = useState(ALL_TAB);
+  const [activeType, setActiveType] = useState<QmsDocTypeCodeT | typeof ALL_TAB>(ALL_TAB);
   const [search, setSearch] = useState("");
   const [showHistory, setShowHistory] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -90,13 +106,26 @@ export function QmsDocumentsClient({
 
   const deptNameById = useMemo(() => new Map(departments.map((d) => [d.id, d.name])), [departments]);
 
-  const visibleDocs = useMemo(() => {
+  // Everything except the type chip applies first, so each chip's count shows
+  // how many documents of that type the current department/search/history view holds.
+  const typeScopedDocs = useMemo(() => {
     const q = search.trim().toLowerCase();
     return docs
       .filter((d) => (showHistory ? true : d.status === "active"))
       .filter((d) => activeDept === ALL_TAB || deptNameById.get(d.department_id) === activeDept)
       .filter((d) => !q || d.doc_code.toLowerCase().includes(q) || d.title.toLowerCase().includes(q));
   }, [docs, activeDept, search, showHistory, deptNameById]);
+
+  const typeCounts = useMemo(() => {
+    const counts: Record<QmsDocTypeCodeT, number> = { QM: 0, PM: 0, WI: 0, FM: 0, SD: 0 };
+    for (const d of typeScopedDocs) counts[docTypeCodeOf(d)]++;
+    return counts;
+  }, [typeScopedDocs]);
+
+  const visibleDocs = useMemo(
+    () => typeScopedDocs.filter((d) => activeType === ALL_TAB || docTypeCodeOf(d) === activeType),
+    [typeScopedDocs, activeType]
+  );
 
   function handleObsolete(id: string) {
     startTransition(async () => {
@@ -157,6 +186,31 @@ export function QmsDocumentsClient({
         ))}
       </div>
 
+      {/* Document type: QM / PM / WI / FM / SD */}
+      <div className="-mt-1 flex flex-wrap gap-1.5">
+        {[ALL_TAB, ...TYPE_CODES].map((t) => {
+          const active = activeType === t;
+          const count = t === ALL_TAB ? typeScopedDocs.length : typeCounts[t as QmsDocTypeCodeT];
+          return (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setActiveType(t as QmsDocTypeCodeT | typeof ALL_TAB)}
+              className={cn(
+                "flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                active
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-background text-muted-foreground hover:text-foreground",
+                !active && count === 0 && "opacity-50"
+              )}
+            >
+              {t === ALL_TAB ? "ทุกประเภท" : `${t} ${TYPE_SHORT[t as QmsDocTypeCodeT]}`}
+              <span className={cn("text-[10px]", active ? "text-primary-foreground/80" : "text-muted-foreground/70")}>{count}</span>
+            </button>
+          );
+        })}
+      </div>
+
       <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ค้นหารหัสเอกสาร หรือชื่อเรื่อง..." />
 
       {visibleDocs.length === 0 ? (
@@ -188,7 +242,7 @@ export function QmsDocumentsClient({
                     <ExternalLink className="h-3 w-3 shrink-0 text-muted-foreground/50" />
                   </a>
                   <p className="text-xs text-muted-foreground">
-                    {DOC_TYPE_LABEL[doc.doc_type]} · {deptNameById.get(doc.department_id) ?? "—"} · มีผลบังคับใช้{" "}
+                    {DOC_TYPE_CODE_LABEL[docTypeCodeOf(doc)]} · {deptNameById.get(doc.department_id) ?? "—"} · มีผลบังคับใช้{" "}
                     {new Date(doc.effective_date).toLocaleDateString("th-TH", { year: "numeric", month: "long", day: "numeric" })}
                     {doc.file_size_bytes ? ` · ${formatFileSize(doc.file_size_bytes)}` : ""}
                   </p>
@@ -255,7 +309,7 @@ function UploadDialog({
   departments: { id: string; name: string }[];
 }) {
   const router = useRouter();
-  const [docType, setDocType] = useState<QmsDocTypeT>("procedure");
+  const [docTypeCode, setDocTypeCode] = useState<QmsDocTypeCodeT>("PM");
   const [departmentId, setDepartmentId] = useState(departments[0]?.id ?? "");
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -263,7 +317,7 @@ function UploadDialog({
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
-    formData.set("docType", docType);
+    formData.set("docTypeCode", docTypeCode);
     formData.set("departmentId", departmentId);
     setError(null);
     startTransition(async () => {
@@ -294,11 +348,11 @@ function UploadDialog({
           </div>
           <div className="flex flex-col gap-1.5">
             <Label>ประเภท</Label>
-            <Select value={docType} onValueChange={(v) => setDocType(v as QmsDocTypeT)}>
+            <Select value={docTypeCode} onValueChange={(v) => setDocTypeCode(v as QmsDocTypeCodeT)}>
               <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {(Object.keys(DOC_TYPE_LABEL) as QmsDocTypeT[]).map((t) => (
-                  <SelectItem key={t} value={t}>{DOC_TYPE_LABEL[t]}</SelectItem>
+                {TYPE_CODES.map((t) => (
+                  <SelectItem key={t} value={t}>{DOC_TYPE_CODE_LABEL[t]}</SelectItem>
                 ))}
               </SelectContent>
             </Select>

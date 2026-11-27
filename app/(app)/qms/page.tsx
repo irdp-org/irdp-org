@@ -25,7 +25,7 @@ export default async function QmsPage() {
     supabase
       .from("qms_documents")
       .select(
-        "id, doc_code, title, doc_type, department_id, version, status, effective_date, superseded_by, google_file_id, google_view_url, file_size_bytes, created_at"
+        "id, doc_code, title, doc_type, doc_type_code, process_code, department_id, version, status, effective_date, superseded_by, google_file_id, google_view_url, file_size_bytes, created_at"
       )
       .order("doc_code")
       .order("created_at", { ascending: false }),

@@ -5,7 +5,18 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee } from "@/lib/auth";
 import { isAdmin } from "@/lib/rbac";
 import { getOrCreatePath, uploadToDrive, deleteFromDrive } from "@/lib/google-drive";
-import type { QmsDocTypeT } from "@/lib/database.types";
+import type { QmsDocTypeT, QmsDocTypeCodeT } from "@/lib/database.types";
+
+// qms_documents.doc_type (0045) predates the QM/PM/WI/FM/SD codes; SD has no
+// legacy value so it falls back to "form" there (doc_type_code keeps it as SD).
+const LEGACY_DOC_TYPE: Record<QmsDocTypeCodeT, QmsDocTypeT> = {
+  QM: "manual",
+  PM: "procedure",
+  WI: "work_instruction",
+  FM: "form",
+  SD: "form",
+};
+const DOC_TYPE_CODES = Object.keys(LEGACY_DOC_TYPE) as QmsDocTypeCodeT[];
 
 const ROOT_FOLDER = "IRDP_QMS_เอกสารเผยแพร่";
 
@@ -25,12 +36,13 @@ export async function uploadQmsDocument(formData: FormData) {
     const file = formData.get("file") as File | null;
     const docCode = String(formData.get("docCode") ?? "").trim();
     const title = String(formData.get("title") ?? "").trim();
-    const docType = String(formData.get("docType") ?? "") as QmsDocTypeT;
+    const docTypeCode = String(formData.get("docTypeCode") ?? "") as QmsDocTypeCodeT;
     const departmentId = String(formData.get("departmentId") ?? "");
     const version = String(formData.get("version") ?? "").trim();
     const effectiveDate = String(formData.get("effectiveDate") ?? "");
 
     if (!file || file.size === 0) return { error: "กรุณาเลือกไฟล์" };
+    if (!DOC_TYPE_CODES.includes(docTypeCode)) return { error: "กรุณาเลือกประเภทเอกสาร" };
     if (!docCode) return { error: "กรุณากรอกรหัสเอกสาร" };
     if (!title) return { error: "กรุณากรอกชื่อเอกสาร" };
     if (!departmentId) return { error: "กรุณาเลือกฝ่าย" };
@@ -57,7 +69,8 @@ export async function uploadQmsDocument(formData: FormData) {
       .insert({
         doc_code: docCode,
         title,
-        doc_type: docType,
+        doc_type: LEGACY_DOC_TYPE[docTypeCode],
+        doc_type_code: docTypeCode,
         department_id: departmentId,
         version,
         status: "active",
