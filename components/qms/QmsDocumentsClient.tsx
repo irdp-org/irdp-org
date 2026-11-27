@@ -19,7 +19,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { cn } from "@/lib/utils";
 import { uploadQmsDocument, obsoleteQmsDocument, deleteQmsDocument, addDcc, removeDcc } from "@/app/(app)/qms/actions";
 import type { QmsDocTypeT, QmsDocTypeCodeT, QmsDocStatusT } from "@/lib/database.types";
-import { DOC_TYPE_CODE_LABEL } from "@/lib/qms-dar";
+import { DOC_TYPE_CODE_LABEL, PROCESS_LABEL } from "@/lib/qms-dar";
 
 export type QmsDocRow = {
   id: string;
@@ -72,6 +72,32 @@ const STATUS_BADGE: Record<QmsDocStatusT, string> = {
 
 const ALL_TAB = "ทั้งหมด";
 
+// ── Grouping by process (HR / PA / TR / SALE …) ─────────────────────────────
+// A document belongs to the process in its code (PM-HR-01, FM-HR-01-03 -> HR),
+// so a procedure and its forms sit together regardless of which department
+// uploaded them.
+const PROCESS_ORDER = ["DCC", "QMS", "MGT", "PA", "RD", "TR", "SALE", "HR", "ADM", "FIN", "IT"];
+const OTHER_PROCESS = "OTHER";
+const TYPE_RANK: Record<QmsDocTypeCodeT, number> = { QM: 0, PM: 1, WI: 2, FM: 3, SD: 4 };
+
+function processOf(d: QmsDocRow): string {
+  if (d.process_code) return d.process_code;
+  return d.doc_code.match(/^[A-Z]{2,3}-([A-Z]+)-/)?.[1] ?? OTHER_PROCESS;
+}
+/** "HR-01" for PM-HR-01 and FM-HR-01-03 — links a procedure to its forms. */
+function familyOf(d: QmsDocRow): string {
+  const m = d.doc_code.match(/^[A-Z]{2,3}-([A-Z]+-\d+)/);
+  return m?.[1] ?? d.doc_code;
+}
+function processShortName(code: string): string {
+  if (code === OTHER_PROCESS) return "อื่นๆ";
+  return PROCESS_LABEL[code]?.replace(/\s*\(.*\)\s*$/, "") ?? code;
+}
+function processRank(code: string): number {
+  const i = PROCESS_ORDER.indexOf(code);
+  return i === -1 ? PROCESS_ORDER.length : i;
+}
+
 function formatFileSize(bytes: number | null): string {
   if (!bytes) return "";
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
@@ -94,7 +120,7 @@ export function QmsDocumentsClient({
   employeeOptions: { id: string; full_name: string }[];
 }) {
   const router = useRouter();
-  const [activeDept, setActiveDept] = useState(ALL_TAB);
+  const [activeProcess, setActiveProcess] = useState(ALL_TAB);
   const [activeType, setActiveType] = useState<QmsDocTypeCodeT | typeof ALL_TAB>(ALL_TAB);
   const [search, setSearch] = useState("");
   const [showHistory, setShowHistory] = useState(false);
@@ -112,9 +138,15 @@ export function QmsDocumentsClient({
     const q = search.trim().toLowerCase();
     return docs
       .filter((d) => (showHistory ? true : d.status === "active"))
-      .filter((d) => activeDept === ALL_TAB || deptNameById.get(d.department_id) === activeDept)
+      .filter((d) => activeProcess === ALL_TAB || processOf(d) === activeProcess)
       .filter((d) => !q || d.doc_code.toLowerCase().includes(q) || d.title.toLowerCase().includes(q));
-  }, [docs, activeDept, search, showHistory, deptNameById]);
+  }, [docs, activeProcess, search, showHistory]);
+
+  // Process tabs: only processes that have at least one document (any status).
+  const processTabs = useMemo(() => {
+    const codes = [...new Set(docs.map(processOf))];
+    return codes.sort((a, b) => processRank(a) - processRank(b) || a.localeCompare(b));
+  }, [docs]);
 
   const typeCounts = useMemo(() => {
     const counts: Record<QmsDocTypeCodeT, number> = { QM: 0, PM: 0, WI: 0, FM: 0, SD: 0 };
@@ -144,6 +176,32 @@ export function QmsDocumentsClient({
     });
   }
 
+  // Sections by process; inside one, each PM is followed by its own forms
+  // (same family number), then the rest by code. Forms of a PM get an indent.
+  const groups = useMemo(() => {
+    const byProcess = new Map<string, QmsDocRow[]>();
+    for (const d of visibleDocs) {
+      const p = processOf(d);
+      byProcess.set(p, [...(byProcess.get(p) ?? []), d]);
+    }
+    return [...byProcess.entries()]
+      .sort((a, b) => processRank(a[0]) - processRank(b[0]) || a[0].localeCompare(b[0]))
+      .map(([code, list]) => {
+        const sorted = [...list].sort(
+          (a, b) =>
+            familyOf(a).localeCompare(familyOf(b)) ||
+            TYPE_RANK[docTypeCodeOf(a)] - TYPE_RANK[docTypeCodeOf(b)] ||
+            a.doc_code.localeCompare(b.doc_code) ||
+            b.created_at.localeCompare(a.created_at)
+        );
+        const procFamilies = new Set(sorted.filter((d) => docTypeCodeOf(d) === "PM").map(familyOf));
+        const indented = new Set(
+          sorted.filter((d) => docTypeCodeOf(d) !== "PM" && procFamilies.has(familyOf(d))).map((d) => d.id)
+        );
+        return { code, docs: sorted, indented };
+      });
+  }, [visibleDocs]);
+
   return (
     <div className="flex flex-col gap-4 pb-8">
       {isDcc && (
@@ -171,17 +229,17 @@ export function QmsDocumentsClient({
       {error && <p className="text-sm text-danger">{error}</p>}
 
       <div className="flex flex-wrap gap-1 border-b border-border">
-        {[ALL_TAB, ...departments.map((d) => d.name)].map((tab) => (
+        {[ALL_TAB, ...processTabs].map((tab) => (
           <button
             key={tab}
             type="button"
-            onClick={() => setActiveDept(tab)}
+            onClick={() => setActiveProcess(tab)}
             className={cn(
               "px-3 py-1.5 text-sm font-medium border-b-2 -mb-px transition-colors",
-              activeDept === tab ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
+              activeProcess === tab ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
             )}
           >
-            {tab}
+            {tab === ALL_TAB ? tab : `${tab === OTHER_PROCESS ? "" : tab + " "}${processShortName(tab)}`}
           </button>
         ))}
       </div>
@@ -219,10 +277,18 @@ export function QmsDocumentsClient({
           <p className="text-sm text-muted-foreground">ไม่พบเอกสาร</p>
         </div>
       ) : (
-        <div className="rounded-2xl border border-border bg-white overflow-hidden">
+        <div className="flex flex-col gap-4">
+          {groups.map((g) => (
+          <div key={g.code} className="rounded-2xl border border-border bg-white overflow-hidden">
+            <div className="flex items-center justify-between border-b border-border bg-surface px-4 py-2">
+              <p className="text-sm font-semibold text-foreground">
+                {g.code === OTHER_PROCESS ? "อื่นๆ" : `${g.code} · ${processShortName(g.code)}`}
+              </p>
+              <span className="text-xs text-muted-foreground">{g.docs.length} รายการ</span>
+            </div>
           <ul className="divide-y divide-border">
-            {visibleDocs.map((doc) => (
-              <li key={doc.id} className="flex items-start gap-3 px-4 py-3">
+            {g.docs.map((doc) => (
+              <li key={doc.id} className={cn("flex items-start gap-3 py-3 pr-4", g.indented.has(doc.id) ? "pl-9" : "pl-4")}>
                 <FileText className="h-4 w-4 shrink-0 mt-0.5 text-primary/60" />
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -281,6 +347,8 @@ export function QmsDocumentsClient({
               </li>
             ))}
           </ul>
+          </div>
+          ))}
         </div>
       )}
 
