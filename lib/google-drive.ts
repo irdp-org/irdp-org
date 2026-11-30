@@ -54,6 +54,23 @@ export async function getOrCreatePath(segments: string[]): Promise<string> {
   return parentId;
 }
 
+/** Top-level folder for restricted QMS files. Created at the root of the Drive
+ * account's own "My Drive", deliberately OUTSIDE the shared DRIVE_FOLDER_ID
+ * tree: files created inside that tree inherit its (domain/user) sharing, and
+ * inherited sharing can't be stripped from a child. Outside it, only the owner
+ * account can open them, so they're reachable solely through the app's
+ * RLS-checked routes. */
+export const RESTRICTED_ROOT_FOLDER = "IRDP_QMS_เอกสารจำกัดสิทธิ์";
+
+/** Like getOrCreatePath, but under the restricted root (see above). */
+export async function getOrCreateRestrictedPath(segments: string[]): Promise<string> {
+  let parentId = await getOrCreateSubfolder(RESTRICTED_ROOT_FOLDER, "root");
+  for (const segment of segments) {
+    parentId = await getOrCreateSubfolder(segment, parentId);
+  }
+  return parentId;
+}
+
 const THAI_MONTHS = [
   "01-มกราคม", "02-กุมภาพันธ์", "03-มีนาคม", "04-เมษายน",
   "05-พฤษภาคม", "06-มิถุนายน", "07-กรกฎาคม", "08-สิงหาคม",

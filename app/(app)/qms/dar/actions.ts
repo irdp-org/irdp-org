@@ -396,7 +396,10 @@ export async function publishDar(darId: string) {
     await admin.from("qms_dar").update({ resulting_document_id: inserted.id }).eq("id", darId);
 
     const { data: dept } = await admin.from("departments").select("name").eq("id", dar.department_id).single();
-    if (dept?.name) await upsertStaffShortcut(dept.name, dar.doc_code, dar.title, publishedGoogleFileId);
+    // Restricted documents must not get a staff-visible Drive shortcut.
+    if (dept?.name && dar.confidentiality !== "confidential") {
+      await upsertStaffShortcut(dept.name, dar.doc_code, dar.title, publishedGoogleFileId);
+    }
 
     revalidatePath("/qms");
     revalidatePath("/qms/dar");

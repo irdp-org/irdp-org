@@ -347,6 +347,10 @@ export interface Database {
         { employee_id: string; added_at: string },
         { employee_id: string }
       >;
+      qms_confidential_readers: TableShape<
+        { employee_id: string; added_at: string },
+        { employee_id: string }
+      >;
       qms_qmr: TableShape<
         { employee_id: string; added_at: string },
         { employee_id: string }

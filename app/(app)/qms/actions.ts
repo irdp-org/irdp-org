@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee } from "@/lib/auth";
 import { isAdmin } from "@/lib/rbac";
-import { getOrCreatePath, uploadToDrive, deleteFromDrive } from "@/lib/google-drive";
+import { getOrCreatePath, getOrCreateRestrictedPath, uploadToDrive, deleteFromDrive } from "@/lib/google-drive";
 import type { QmsDocTypeT, QmsDocTypeCodeT } from "@/lib/database.types";
 
 // qms_documents.doc_type (0045) predates the QM/PM/WI/FM/SD codes; SD has no
@@ -40,6 +40,9 @@ export async function uploadQmsDocument(formData: FormData) {
     const departmentId = String(formData.get("departmentId") ?? "");
     const version = String(formData.get("version") ?? "").trim();
     const effectiveDate = String(formData.get("effectiveDate") ?? "");
+    // Restricted ("ลับ") documents: hidden from ordinary staff by RLS (0063), and
+    // stored outside the shared Drive tree with no public link.
+    const restricted = formData.get("confidential") === "1";
 
     if (!file || file.size === 0) return { error: "กรุณาเลือกไฟล์" };
     if (!DOC_TYPE_CODES.includes(docTypeCode)) return { error: "กรุณาเลือกประเภทเอกสาร" };
@@ -53,9 +56,11 @@ export async function uploadQmsDocument(formData: FormData) {
     const { data: dept } = await admin.from("departments").select("name").eq("id", departmentId).single();
     if (!dept) return { error: "ไม่พบฝ่ายที่เลือก" };
 
-    const folderId = await getOrCreatePath([ROOT_FOLDER, dept.name]);
+    const folderId = restricted ? await getOrCreateRestrictedPath([dept.name]) : await getOrCreatePath([ROOT_FOLDER, dept.name]);
     const buffer = Buffer.from(await file.arrayBuffer());
-    const uploaded = await uploadToDrive(buffer, file.name, file.type || "application/octet-stream", folderId);
+    const uploaded = await uploadToDrive(buffer, file.name, file.type || "application/octet-stream", folderId, {
+      publicLink: !restricted,
+    });
 
     const { data: existingActive } = await admin
       .from("qms_documents")
@@ -75,6 +80,7 @@ export async function uploadQmsDocument(formData: FormData) {
         version,
         status: "active",
         effective_date: effectiveDate,
+        confidentiality: restricted ? "confidential" : "internal",
         google_file_id: uploaded.id,
         google_view_url: uploaded.webViewLink,
         file_size_bytes: file.size,
@@ -147,7 +153,7 @@ async function attachEditableFile(
   const admin = createAdminClient();
   const { data: doc } = await admin
     .from("qms_documents")
-    .select("doc_code, title, doc_type, doc_type_code")
+    .select("doc_code, title, doc_type, doc_type_code, confidentiality")
     .eq("id", documentId)
     .single();
   if (!doc) return { error: "ไม่พบเอกสาร" };
@@ -156,7 +162,10 @@ async function attachEditableFile(
   }
 
   const downloadName = `${safeFileName(`${doc.doc_code} ${doc.title}${label ? ` (${label})` : ""}`)}.${ext}`;
-  const folderId = await getOrCreatePath([ROOT_FOLDER, "ไฟล์แก้ไขได้", doc.doc_code]);
+  const folderId =
+    doc.confidentiality === "confidential"
+      ? await getOrCreateRestrictedPath(["ไฟล์แก้ไขได้", doc.doc_code])
+      : await getOrCreatePath([ROOT_FOLDER, "ไฟล์แก้ไขได้", doc.doc_code]);
   const buffer = Buffer.from(await file.arrayBuffer());
   const uploaded = await uploadToDrive(buffer, downloadName, mime, folderId, { publicLink: false });
 
@@ -266,6 +275,36 @@ export async function removeDcc(employeeId: string) {
     if (!employee || !isAdmin(employee.role)) return { error: "ไม่มีสิทธิ์" };
     const admin = createAdminClient();
     const { error } = await admin.from("qms_document_controllers").delete().eq("employee_id", employeeId);
+    if (error) return { error: error.message };
+    revalidatePath("/qms");
+    return {};
+  } catch {
+    return { error: "ไม่มีสิทธิ์" };
+  }
+}
+
+// ── Allowlist for restricted ("ลับ") documents (qms_confidential_readers, 0063)
+// DCC/admin always see restricted documents; everyone else needs a row here.
+export async function addConfidentialReader(employeeId: string) {
+  try {
+    const employee = await getCurrentEmployee();
+    if (!employee || !isAdmin(employee.role)) return { error: "ไม่มีสิทธิ์" };
+    const admin = createAdminClient();
+    const { error } = await admin.from("qms_confidential_readers").insert({ employee_id: employeeId });
+    if (error) return { error: error.message };
+    revalidatePath("/qms");
+    return {};
+  } catch {
+    return { error: "ไม่มีสิทธิ์" };
+  }
+}
+
+export async function removeConfidentialReader(employeeId: string) {
+  try {
+    const employee = await getCurrentEmployee();
+    if (!employee || !isAdmin(employee.role)) return { error: "ไม่มีสิทธิ์" };
+    const admin = createAdminClient();
+    const { error } = await admin.from("qms_confidential_readers").delete().eq("employee_id", employeeId);
     if (error) return { error: error.message };
     revalidatePath("/qms");
     return {};

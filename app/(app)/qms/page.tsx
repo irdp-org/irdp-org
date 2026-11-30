@@ -25,7 +25,7 @@ export default async function QmsPage() {
     supabase
       .from("qms_documents")
       .select(
-        "id, doc_code, title, doc_type, doc_type_code, process_code, department_id, version, status, effective_date, superseded_by, google_file_id, google_view_url, file_size_bytes, created_at"
+        "id, doc_code, title, doc_type, doc_type_code, process_code, department_id, version, status, effective_date, superseded_by, google_file_id, google_view_url, file_size_bytes, confidentiality, created_at"
       )
       .order("doc_code")
       .order("created_at", { ascending: false }),
@@ -50,6 +50,16 @@ export default async function QmsPage() {
     controllers = ids.map((id) => ({ employee_id: id, full_name: nameById.get(id) ?? "—" }));
   }
 
+  // Allowlist for restricted documents — admin-managed (see ConfidentialReadersDialog).
+  let confidentialReaders: { employee_id: string; full_name: string }[] = [];
+  if (isAdmin(employee.role)) {
+    const { data: readerRows } = await admin.from("qms_confidential_readers").select("employee_id");
+    const ids = (readerRows ?? []).map((r) => r.employee_id);
+    const { data: emps } = ids.length ? await admin.from("employees").select("id, full_name").in("id", ids) : { data: [] };
+    const nameById = new Map((emps ?? []).map((e) => [e.id, e.full_name]));
+    confidentialReaders = ids.map((id) => ({ employee_id: id, full_name: nameById.get(id) ?? "—" }));
+  }
+
   const employeeOptions = isDcc
     ? (await admin.from("employees").select("id, full_name").eq("status", "active").order("full_name")).data ?? []
     : [];
@@ -67,6 +77,7 @@ export default async function QmsPage() {
           isDcc={isDcc}
           isAdmin={isAdmin(employee.role)}
           controllers={controllers}
+          confidentialReaders={confidentialReaders}
           employeeOptions={employeeOptions}
         />
       </div>

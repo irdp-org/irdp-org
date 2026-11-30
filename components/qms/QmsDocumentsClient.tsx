@@ -12,6 +12,7 @@ import {
   X,
   Download,
   Paperclip,
+  Lock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,6 +26,8 @@ import {
   deleteQmsDocument,
   addDcc,
   removeDcc,
+  addConfidentialReader,
+  removeConfidentialReader,
   attachQmsEditableFile,
   removeQmsEditableFile,
 } from "@/app/(app)/qms/actions";
@@ -53,6 +56,7 @@ export type QmsDocRow = {
   google_file_id: string;
   google_view_url: string;
   file_size_bytes: number | null;
+  confidentiality: string | null;
   created_at: string;
 };
 
@@ -126,6 +130,7 @@ export function QmsDocumentsClient({
   isDcc,
   isAdmin,
   controllers,
+  confidentialReaders,
   employeeOptions,
 }: {
   docs: QmsDocRow[];
@@ -133,6 +138,7 @@ export function QmsDocumentsClient({
   isDcc: boolean;
   isAdmin: boolean;
   controllers: { employee_id: string; full_name: string }[];
+  confidentialReaders: { employee_id: string; full_name: string }[];
   employeeOptions: { id: string; full_name: string }[];
 }) {
   const router = useRouter();
@@ -142,6 +148,7 @@ export function QmsDocumentsClient({
   const [showHistory, setShowHistory] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [controllersOpen, setControllersOpen] = useState(false);
+  const [readersOpen, setReadersOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmFileId, setConfirmFileId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -249,6 +256,11 @@ export function QmsDocumentsClient({
               <Users className="h-4 w-4" /> จัดการสิทธิ์ DCC
             </Button>
           )}
+          {isAdmin && (
+            <Button type="button" size="sm" variant="ghost" className="gap-1.5" onClick={() => setReadersOpen(true)}>
+              <Lock className="h-4 w-4" /> สิทธิ์เอกสารลับ
+            </Button>
+          )}
         </div>
       )}
 
@@ -323,9 +335,14 @@ export function QmsDocumentsClient({
                       {STATUS_LABEL[doc.status]}
                     </span>
                     <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-primary/10 text-primary">v{doc.version}</span>
+                    {doc.confidentiality === "confidential" && (
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-danger/10 text-danger">
+                        <Lock className="h-2.5 w-2.5" /> จำกัดสิทธิ์
+                      </span>
+                    )}
                   </div>
                   <a
-                    href={doc.google_view_url}
+                    href={doc.confidentiality === "confidential" ? `/api/qms/docs/${doc.id}/file` : doc.google_view_url}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center gap-1 text-sm font-medium text-foreground hover:text-primary"
@@ -436,8 +453,25 @@ export function QmsDocumentsClient({
         <ControllersDialog
           open={controllersOpen}
           onOpenChange={setControllersOpen}
+          title="จัดการสิทธิ์ DCC"
+          emptyText="ยังไม่มี DCC เพิ่มเติม (admin ทุกคนแก้ไขได้อยู่แล้วโดยปริยาย)"
           controllers={controllers}
           employeeOptions={employeeOptions}
+          onAdd={addDcc}
+          onRemove={removeDcc}
+        />
+      )}
+      {isAdmin && (
+        <ControllersDialog
+          open={readersOpen}
+          onOpenChange={setReadersOpen}
+          title="สิทธิ์เอกสารลับ"
+          description="เอกสารที่ติดป้าย 'จำกัดสิทธิ์' เห็นได้เฉพาะรายชื่อนี้ รวมถึง DCC และ admin (ซึ่งเห็นอยู่แล้วโดยปริยาย)"
+          emptyText="ยังไม่มีรายชื่อ — มีเพียง DCC/admin ที่เห็นเอกสารลับ"
+          controllers={confidentialReaders}
+          employeeOptions={employeeOptions}
+          onAdd={addConfidentialReader}
+          onRemove={removeConfidentialReader}
         />
       )}
     </div>
@@ -587,6 +621,15 @@ function UploadDialog({
               <p className="text-xs text-muted-foreground">พนักงานจะเห็นปุ่มดาวน์โหลดไฟล์นี้ในรายการ (ไฟล์ PDF ด้านบนยังเป็นแบบดูอย่างเดียว)</p>
             </div>
           )}
+          <label className="flex items-start gap-2 rounded-lg bg-surface px-3 py-2 text-sm">
+            <input type="checkbox" name="confidential" value="1" className="mt-0.5" />
+            <span>
+              จำกัดสิทธิ์ (ลับ)
+              <span className="block text-xs text-muted-foreground">
+                เห็นเฉพาะ DCC/admin และรายชื่อใน &ldquo;สิทธิ์เอกสารลับ&rdquo; — พนักงานทั่วไปไม่เห็นเอกสารนี้ในรายการ
+              </span>
+            </span>
+          </label>
           <p className="text-xs text-muted-foreground">
             ถ้ารหัสเอกสารนี้มีเวอร์ชันที่ &ldquo;ใช้งาน&rdquo; อยู่แล้ว ระบบจะเปลี่ยนเวอร์ชันเดิมเป็น &ldquo;ถูกแทนที่แล้ว&rdquo; อัตโนมัติ (ไม่ลบของเดิม)
           </p>
@@ -602,16 +645,28 @@ function UploadDialog({
   );
 }
 
+/** Add/remove-employees list. Used for both the DCC list and the restricted-
+ * document reader allowlist — they differ only in title and server actions. */
 function ControllersDialog({
   open,
   onOpenChange,
+  title,
+  description,
+  emptyText,
   controllers,
   employeeOptions,
+  onAdd,
+  onRemove,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  title: string;
+  description?: string;
+  emptyText: string;
   controllers: { employee_id: string; full_name: string }[];
   employeeOptions: { id: string; full_name: string }[];
+  onAdd: (employeeId: string) => Promise<{ error?: string }>;
+  onRemove: (employeeId: string) => Promise<{ error?: string }>;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState("");
@@ -622,7 +677,7 @@ function ControllersDialog({
   function handleAdd() {
     if (!selected) return;
     startTransition(async () => {
-      await addDcc(selected);
+      await onAdd(selected);
       setSelected("");
       router.refresh();
     });
@@ -630,7 +685,7 @@ function ControllersDialog({
 
   function handleRemove(employeeId: string) {
     startTransition(async () => {
-      await removeDcc(employeeId);
+      await onRemove(employeeId);
       router.refresh();
     });
   }
@@ -639,12 +694,13 @@ function ControllersDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>จัดการสิทธิ์ DCC</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
+        {description && <p className="text-xs text-muted-foreground">{description}</p>}
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-2">
             {controllers.length === 0 ? (
-              <p className="text-sm text-muted-foreground">ยังไม่มี DCC เพิ่มเติม (admin ทุกคนแก้ไขได้อยู่แล้วโดยปริยาย)</p>
+              <p className="text-sm text-muted-foreground">{emptyText}</p>
             ) : (
               controllers.map((c) => (
                 <div key={c.employee_id} className="flex items-center justify-between rounded-lg bg-surface px-3 py-2 text-sm">
