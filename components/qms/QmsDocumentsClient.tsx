@@ -143,6 +143,7 @@ export function QmsDocumentsClient({
   const [uploadOpen, setUploadOpen] = useState(false);
   const [controllersOpen, setControllersOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmFileId, setConfirmFileId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -176,6 +177,7 @@ export function QmsDocumentsClient({
   );
 
   function handleRemoveFile(fileId: string) {
+    setConfirmFileId(null);
     startTransition(async () => {
       const res = await removeQmsEditableFile(fileId);
       if (res?.error) setError(res.error);
@@ -349,18 +351,37 @@ export function QmsDocumentsClient({
                             ดาวน์โหลด {fileKind(f)}
                             {f.label ? ` · ${f.label}` : ""}
                           </a>
-                          {isDcc && (
-                            <button
-                              type="button"
-                              disabled={isPending}
-                              aria-label="ลบไฟล์แนบ"
-                              title="ลบไฟล์แนบ"
-                              onClick={() => handleRemoveFile(f.id)}
-                              className="border-l border-primary/20 px-1.5 py-1.5 text-muted-foreground/60 hover:text-danger"
-                            >
-                              <X className="h-3 w-3" />
-                            </button>
-                          )}
+                          {isDcc &&
+                            (confirmFileId === f.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isPending}
+                                  onClick={() => handleRemoveFile(f.id)}
+                                  className="border-l border-primary/20 px-2 py-1.5 text-xs font-medium text-danger hover:bg-danger/10"
+                                >
+                                  ยืนยันลบ
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmFileId(null)}
+                                  className="border-l border-primary/20 px-2 py-1.5 text-xs text-muted-foreground hover:bg-primary/10"
+                                >
+                                  ยกเลิก
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isPending}
+                                aria-label="ลบไฟล์แนบ"
+                                title="ลบไฟล์แนบ"
+                                onClick={() => setConfirmFileId(f.id)}
+                                className="border-l border-primary/20 px-1.5 py-1.5 text-muted-foreground/60 hover:text-danger"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            ))}
                         </span>
                       ))}
                       {isDcc && docTypeCodeOf(doc) === "FM" && (
