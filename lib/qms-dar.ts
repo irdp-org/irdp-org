@@ -34,6 +34,7 @@ export const PROCESS_LABEL: Record<string, string> = {
   ADM: "ฝ่ายธุรการ - จัดซื้อ (Administration)",
   FIN: "ฝ่ายบัญชีและการเงิน (Finance)",
   IT: "ฝ่ายเทคโนโลยีสารสนเทศ (IT)",
+  DPO: "เจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล (Data Protection Officer : DPO)",
 };
 
 export const STEP_ROLE_LABEL: Record<QmsStepRoleT, string> = {

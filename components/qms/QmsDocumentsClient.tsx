@@ -92,7 +92,7 @@ const ALL_TAB = "ทั้งหมด";
 // A document belongs to the process in its code (PM-HR-01, FM-HR-01-03 -> HR),
 // so a procedure and its forms sit together regardless of which department
 // uploaded them.
-const PROCESS_ORDER = ["DCC", "QMS", "MGT", "PA", "RD", "TR", "SALE", "HR", "ADM", "FIN", "IT"];
+const PROCESS_ORDER = ["DCC", "QMS", "MGT", "PA", "RD", "TR", "SALE", "HR", "ADM", "FIN", "IT", "DPO"];
 const OTHER_PROCESS = "OTHER";
 const TYPE_RANK: Record<QmsDocTypeCodeT, number> = { QM: 0, PM: 1, WI: 2, FM: 3, SD: 4 };
 
