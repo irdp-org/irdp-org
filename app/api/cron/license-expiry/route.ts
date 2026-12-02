@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notify } from "@/lib/notify";
+import { bkkDateKey } from "@/lib/format-th";
 
 function isAuthorized(request: NextRequest) {
   const secret = process.env.CRON_SECRET;
@@ -13,7 +14,7 @@ export async function GET(request: NextRequest) {
   }
 
   const supabase = createAdminClient();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = bkkDateKey(new Date());
   const warn30 = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
   const { data: expiring } = await supabase

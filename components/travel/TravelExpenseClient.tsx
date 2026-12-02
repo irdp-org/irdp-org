@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2, Receipt, Pencil, ExternalLink, ArrowLeftRight, Route, Save } from "lucide-react";
-import { formatThaiDate } from "@/lib/format-th";
+import { formatThaiDate, bkkDateKey } from "@/lib/format-th";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -121,7 +121,7 @@ function LocationAutocomplete({
 
 function emptyRow(): Row {
   return {
-    travel_date: new Date().toISOString().slice(0, 10),
+    travel_date: bkkDateKey(new Date()),
     from_location: "",
     to_location: "",
     mode: "bus",
@@ -432,7 +432,7 @@ function ClaimForm({
   function applyTemplate(id: string) {
     const tpl = templates.find((t) => t.id === id);
     if (!tpl) return;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = bkkDateKey(new Date());
     setRows((prev) => {
       const fresh = tpl.items.map((it) => ({
         travel_date: today,

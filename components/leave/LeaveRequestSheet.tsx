@@ -27,6 +27,7 @@ import {
   type LeaveRequestInput,
 } from "@/lib/leave";
 import { previewLeaveHours, createLeaveRequest, updateLeaveRequest } from "@/app/(app)/leave/actions";
+import { bkkDateKey } from "@/lib/format-th";
 
 const MAX_CERT_FILE_BYTES = 10 * 1024 * 1024;
 
@@ -170,11 +171,11 @@ export function LeaveRequestSheet({
           <div className="grid grid-cols-2 gap-3">
             <div className="flex flex-col gap-1.5">
               <Label>วันที่เริ่ม</Label>
-              <Input type="date" min={new Date().toISOString().slice(0, 10)} {...form.register("startDate")} />
+              <Input type="date" min={bkkDateKey(new Date())} {...form.register("startDate")} />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label>วันที่สิ้นสุด</Label>
-              <Input type="date" min={startDate || new Date().toISOString().slice(0, 10)} {...form.register("endDate")} />
+              <Input type="date" min={startDate || bkkDateKey(new Date())} {...form.register("endDate")} />
             </div>
           </div>
           {form.formState.errors.endDate && (

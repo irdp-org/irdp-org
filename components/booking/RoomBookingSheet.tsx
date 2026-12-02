@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { createRoomBooking, updateRoomBooking } from "@/app/(app)/booking/actions";
 import { toDateInput, toTimeInput } from "./datetime";
+import { bkkDateKey } from "@/lib/format-th";
 
 export type RoomOption = { id: string; name: string; size: string | null };
 
@@ -45,7 +46,7 @@ export function RoomBookingSheet({ open, onOpenChange, rooms, defaultRoomId, exi
   const [isPending, startTransition] = useTransition();
   const [formError, setFormError] = useState<string | null>(null);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = bkkDateKey(new Date());
 
   const [pickedRoomId, setRoomId] = useState(existing?.room_id ?? rooms[0]?.id ?? "");
   // This sheet is one persistent instance, so useState's initial value would

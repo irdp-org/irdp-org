@@ -12,6 +12,7 @@ import { SortableTable, type Column } from "@/components/shared/SortableTable";
 import { createDocumentNumber, updateDocumentNumber, deleteDocumentNumber } from "@/app/(app)/document-numbers/actions";
 import { compressImage } from "@/lib/image-compress";
 import type { Book } from "@/lib/document-number-books";
+import { bkkDateKey } from "@/lib/format-th";
 
 /** Server actions on this platform reject request bodies over a few MB — a raw
  * phone photo attachment can blow past that and the failure surfaces as a full
@@ -37,7 +38,7 @@ export type DocNumberRow = {
   remark: string | null;
 };
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => bkkDateKey(new Date());
 const ALL_TAB = "ทั้งหมด";
 
 export function DocumentNumbersClient({

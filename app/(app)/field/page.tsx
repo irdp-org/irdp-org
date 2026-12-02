@@ -1,4 +1,3 @@
-import { format } from "date-fns";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentEmployee } from "@/lib/auth";
 import { getSignedCheckinPhotoUrl } from "@/lib/storage";
@@ -7,6 +6,7 @@ import { FieldRequestsClient, type OwnFieldRequest } from "@/components/field/Fi
 import { FieldApprovalList, type FieldApprovalQueueRow } from "@/components/field/FieldApprovalList";
 import { RequestTabs } from "@/components/shared/RequestTabs";
 import { loadMyActions, loadApprovalTrail, chunk } from "@/lib/my-approval-actions";
+import { bkkDateKey } from "@/lib/format-th";
 
 const CAN_SEE_APPROVALS = ["dept_head", "hr", "admin", "exec"];
 
@@ -54,7 +54,7 @@ export default async function FieldPage({
     }))
   );
 
-  const today = format(new Date(), "yyyy-MM-dd");
+  const today = bkkDateKey(new Date());
   const ownRequests: OwnFieldRequest[] = (requests ?? []).map((r) => {
     const loc = r.location_id ? locationById.get(r.location_id) : null;
     return {

@@ -6,9 +6,10 @@ import Link from "next/link";
 import { CheckCircle2, LogIn, NotebookPen, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { createWorkLog } from "@/app/(app)/worklog/actions";
+import { bkkDateKey } from "@/lib/format-th";
 
 const nowHHMM = () => new Date().toTimeString().slice(0, 5);
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => bkkDateKey(new Date());
 
 /**
  * One-tap "I'm here, start my day" check-in for people who open the app

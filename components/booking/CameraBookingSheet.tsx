@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { createCameraBooking, updateCameraBooking } from "@/app/(app)/booking/actions";
 import { toDateInput, toTimeInput } from "./datetime";
+import { bkkDateKey } from "@/lib/format-th";
 
 type Props = {
   open: boolean;
@@ -28,7 +29,7 @@ export function CameraBookingSheet({ open, onOpenChange, existing }: Props) {
   const [isPending, startTransition] = useTransition();
   const [formError, setFormError] = useState<string | null>(null);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = bkkDateKey(new Date());
 
   const [date, setDate] = useState(existing ? toDateInput(existing.start_at) : today);
   const [endDate, setEndDate] = useState(existing ? toDateInput(existing.end_at) : today);

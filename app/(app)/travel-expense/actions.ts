@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentEmployee, type Employee } from "@/lib/auth";
 import { notify } from "@/lib/notify";
 import { KM_RATE } from "@/lib/travel";
+import { bkkDateKey } from "@/lib/format-th";
 
 type ItemInput = {
   travel_date: string;
@@ -217,7 +218,7 @@ export async function saveClaim(formData: FormData) {
     const earliestDate = items.reduce(
       (min, i) => (i.travel_date && (!min || i.travel_date < min) ? i.travel_date : min),
       "" as string
-    ) || new Date().toISOString().slice(0, 10);
+    ) || bkkDateKey(new Date());
     const folderId = await getOrCreateDatedFolder("เบิกค่าเดินทาง", earliestDate, employee.full_name);
     const stamp = Date.now();
     newUrls = await Promise.all(
@@ -448,7 +449,7 @@ export async function generateTravelDoc(id: string, sendEmail: boolean, approver
   // its own claim's receipts instead of in the flat shared root.
   const earliestDate =
     (items ?? []).reduce((min, i) => (i.travel_date && (!min || i.travel_date < min) ? i.travel_date : min), "" as string) ||
-    new Date().toISOString().slice(0, 10);
+    bkkDateKey(new Date());
   const { getOrCreateDatedFolder } = await import("@/lib/google-drive");
   const folderId = await getOrCreateDatedFolder("เบิกค่าเดินทาง", earliestDate, emp?.full_name ?? "ไม่ระบุชื่อ");
 

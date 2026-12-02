@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { createVanBooking, updateVanBooking } from "@/app/(app)/booking/actions";
 import { toDateInput, toTimeInput } from "./datetime";
+import { bkkDateKey } from "@/lib/format-th";
 
 export type EmployeeOption = { id: string; full_name: string };
 
@@ -41,7 +42,7 @@ export function VanBookingSheet({ open, onOpenChange, vehicleId, employees, curr
   const [isPending, startTransition] = useTransition();
   const [formError, setFormError] = useState<string | null>(null);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = bkkDateKey(new Date());
 
   const [date, setDate] = useState(existing ? toDateInput(existing.start_at) : today);
   const [endDate, setEndDate] = useState(existing ? toDateInput(existing.end_at) : today);

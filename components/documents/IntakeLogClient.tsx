@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/shell/EmptyState";
 import { SortableTable, type Column } from "@/components/shared/SortableTable";
 import { createIntakeLogEntry, updateIntakeLogEntry, deleteIntakeLogEntry } from "@/app/(app)/documents/intake-log-actions";
 import { compressImage } from "@/lib/image-compress";
+import { bkkDateKey } from "@/lib/format-th";
 
 /** Server actions on this platform reject request bodies over a few MB — a raw
  * phone photo attachment can blow past that and the failure surfaces as a full
@@ -37,7 +38,7 @@ export type IntakeLogRow = {
   attachment_url: string | null;
 };
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => bkkDateKey(new Date());
 
 export function IntakeLogClient({
   categoryLabel,

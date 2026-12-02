@@ -2,7 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { formatThaiDate } from "@/lib/format-th";
+import { formatThaiDate, bkkDateKey } from "@/lib/format-th";
 import { TimeInput } from "@/components/ui/time-input";
 import {
   Search,
@@ -65,7 +65,7 @@ const KIND_BADGE: Record<DiaryEntry["kind"], string> = {
   leave: "bg-warning/15 text-warning",
 };
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => bkkDateKey(new Date());
 const nowHHMM = () => new Date().toTimeString().slice(0, 5);
 
 function WorkLogForm({
