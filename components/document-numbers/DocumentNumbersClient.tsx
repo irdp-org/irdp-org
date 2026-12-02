@@ -11,7 +11,7 @@ import { EmptyState } from "@/components/shell/EmptyState";
 import { SortableTable, type Column } from "@/components/shared/SortableTable";
 import { createDocumentNumber, updateDocumentNumber, deleteDocumentNumber } from "@/app/(app)/document-numbers/actions";
 import { compressImage } from "@/lib/image-compress";
-import { ALL_BOOKS, bookOf, type Book } from "@/lib/document-number-books";
+import type { Book } from "@/lib/document-number-books";
 
 /** Server actions on this platform reject request bodies over a few MB — a raw
  * phone photo attachment can blow past that and the failure surfaces as a full
@@ -49,7 +49,11 @@ export function DocumentNumbersClient({
   years,
   activeYear,
   activeBook,
+  books,
   activeTab: activeTabFromUrl,
+  tabLabels,
+  deptOptions,
+  activeDept,
   search: searchFromUrl,
   showRemark,
 }: {
@@ -61,7 +65,13 @@ export function DocumentNumbersClient({
   years: string[];
   activeYear: string;
   activeBook: string;
+  books: readonly Book[];
   activeTab: string;
+  /** Sub-category tabs of the active book (already scoped to the chosen department). */
+  tabLabels: string[];
+  /** Departments an oversight user can filter by (empty for everyone else). */
+  deptOptions: { id: string; name: string }[];
+  activeDept: string;
   search: string;
   showRemark: boolean;
 }) {
@@ -81,13 +91,14 @@ export function DocumentNumbersClient({
   const activeTab = activeTabFromUrl || ALL_TAB;
   const [search, setSearch] = useState(searchFromUrl);
 
-  function buildUrl(overrides: { year?: string; book?: string; tab?: string; q?: string }) {
+  function buildUrl(overrides: { year?: string; book?: string; tab?: string; q?: string; dept?: string }) {
     const tab = overrides.tab ?? activeTab;
     const params = new URLSearchParams({
       year: overrides.year ?? activeYear,
       book: overrides.book ?? activeBook,
       tab: tab === ALL_TAB ? "" : tab,
       q: overrides.q ?? search,
+      dept: overrides.dept ?? activeDept,
     });
     return `/document-numbers?${params.toString()}`;
   }
@@ -106,6 +117,10 @@ export function DocumentNumbersClient({
     router.push(buildUrl({ book, tab: ALL_TAB }));
   }
 
+  function selectDept(dept: string) {
+    router.push(buildUrl({ dept, tab: ALL_TAB }));
+  }
+
   function selectTab(tab: string) {
     router.push(buildUrl({ tab }));
   }
@@ -119,8 +134,11 @@ export function DocumentNumbersClient({
     });
   }
 
-  const allLabels = [...categoryLabels, ...([...new Set(rows.map((r) => r.category_label).filter(Boolean))] as string[]).filter((l) => !categoryLabels.includes(l))];
-  const tabs = [ALL_TAB, ...allLabels.filter((l) => bookOf(l) === activeBook)];
+  // A single sub-category (e.g. ฝ่ายวิจัยฯ's lone "ภายนอก") is just the book
+  // itself, so a one-item tab bar next to "ทั้งหมด" is noise — hide it.
+  const tabs = tabLabels.length > 1 ? [ALL_TAB, ...tabLabels] : [];
+  // "ภายนอก 04.3 จัดซื้อ" under เล่มภายนอก → "04.3 จัดซื้อ" (the book is already selected).
+  const tabText = (tab: string) => tab.replace(/^งานบุคคล - /, "").replace(/^(ภายนอก|ภายใน)\s+/, "") || tab;
 
   // Tab is now a server-side filter too (see selectTab) — rows is already
   // scoped to it, no client-side re-filtering needed.
@@ -253,7 +271,7 @@ export function DocumentNumbersClient({
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {ALL_BOOKS.map((book) => (
+        {books.map((book) => (
           <button
             key={book}
             type="button"
@@ -269,7 +287,27 @@ export function DocumentNumbersClient({
         ))}
       </div>
 
-      {tabs.length > 1 && (
+      {deptOptions.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-muted-foreground">ฝ่าย:</span>
+          {[{ id: "", name: "ทุกฝ่าย" }, ...deptOptions].map((d) => (
+            <button
+              key={d.id || "all"}
+              type="button"
+              onClick={() => selectDept(d.id)}
+              className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                activeDept === d.id
+                  ? "border-primary bg-primary/10 text-primary"
+                  : "border-border bg-background text-muted-foreground hover:bg-surface"
+              }`}
+            >
+              {d.name}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {tabs.length > 0 && (
         <div className="flex flex-wrap gap-1 border-b border-border">
           {tabs.map((tab) => (
             <button
@@ -282,7 +320,7 @@ export function DocumentNumbersClient({
                   : "border-transparent text-muted-foreground hover:text-foreground"
               }`}
             >
-              {tab.replace(/^งานบุคคล - /, "")}
+              {tabText(tab)}
             </button>
           ))}
         </div>

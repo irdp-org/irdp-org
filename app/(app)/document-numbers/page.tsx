@@ -3,7 +3,7 @@ import { getCurrentEmployee } from "@/lib/auth";
 import { isOversight, isAdmin } from "@/lib/rbac";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { DocumentNumbersClient, type DocNumberRow } from "@/components/document-numbers/DocumentNumbersClient";
-import { ALL_BOOKS, BOOK_INTERNAL, bookOf } from "@/lib/document-number-books";
+import { ALL_BOOKS, BOOK_INTERNAL, BOOK_HR, bookOf, type Book } from "@/lib/document-number-books";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +20,7 @@ function escapeIlike(s: string) {
 export default async function DocumentNumbersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ year?: string; q?: string; book?: string; tab?: string }>;
+  searchParams: Promise<{ year?: string; q?: string; book?: string; tab?: string; dept?: string }>;
 }) {
   const employee = await getCurrentEmployee();
   if (!employee) return null;
@@ -28,10 +28,9 @@ export default async function DocumentNumbersPage({
   const supabase = await createClient();
 
   const currentYearBe = new Date().getFullYear() + 543;
-  const { year: yearParam, q: qParam, book: bookParam, tab: tabParam } = await searchParams;
+  const { year: yearParam, q: qParam, book: bookParam, tab: tabParam, dept: deptParam } = await searchParams;
   const yearBe = Number(yearParam) || currentYearBe;
   const search = qParam ?? "";
-  const activeBook = (ALL_BOOKS as readonly string[]).includes(bookParam ?? "") ? bookParam! : BOOK_INTERNAL;
   const activeTab = tabParam ?? "";
   const years = Array.from({ length: currentYearBe - EARLIEST_YEAR_BE + 1 }, (_, i) => String(currentYearBe - i));
 
@@ -43,15 +42,33 @@ export default async function DocumentNumbersPage({
   // sorted by created_at could easily contain almost none of the selected
   // book's rows, since switching books never re-fetched, just re-filtered
   // whatever 50 rows happened to already be on screen.
-  const { data: categories } = await supabase.from("document_categories").select("id, department_id, label").order("sort_order");
+  const { data: categories } = await supabase.from("document_categories").select("id, department_id, code, label, sort_order").order("sort_order");
   const MOVED_TO_INTAKE = new Set(["ส่วนรับเลขา ดร.วรภัทร", "ส่วนรับเลขา ดร.เสรี", "รับเข้า ธุรการ"]);
-  const bookCategoryIds = [
-    ...new Set(
-      (categories ?? [])
-        .filter((c) => !MOVED_TO_INTAKE.has(c.label) && bookOf(c.label) === activeBook)
-        .map((c) => c.id)
-    ),
-  ];
+
+  // "เล่มงานบุคคล" only has categories under ฝ่ายธุรการ, so showing its button
+  // to every other department just opens an empty book. `categories` is already
+  // limited by RLS to the caller's own department (everything for oversight
+  // roles), so "has an HR category in view" is exactly "should see that book".
+  const hasHrBook = (categories ?? []).some((c) => !MOVED_TO_INTAKE.has(c.label) && bookOf(c.label) === BOOK_HR);
+  const visibleBooks: readonly Book[] = ALL_BOOKS.filter((b) => b !== BOOK_HR || hasHrBook);
+  const activeBook = (visibleBooks as readonly string[]).includes(bookParam ?? "") ? bookParam! : BOOK_INTERNAL;
+
+  const bookCategories = (categories ?? [])
+    .filter((c) => !MOVED_TO_INTAKE.has(c.label) && bookOf(c.label) === activeBook)
+    .sort((a, b) => a.sort_order - b.sort_order || (a.code ?? "").localeCompare(b.code ?? "") || a.label.localeCompare(b.label));
+  const bookCategoryIds = [...new Set(bookCategories.map((c) => c.id))];
+
+  // Oversight roles (admin/hr/exec) see every department's rows. Rather than one
+  // wall of mixed registers, let them narrow to one department; everyone else is
+  // already limited to their own department by RLS, so they get no filter.
+  const oversight = isOversight(employee.role);
+  const { data: allDepts } = oversight ? await supabase.from("departments").select("id, name").order("name") : { data: [] as { id: string; name: string }[] };
+  const deptIdsInBook = new Set(bookCategories.map((c) => c.department_id));
+  const deptOptions = oversight ? (allDepts ?? []).filter((d) => deptIdsInBook.has(d.id)) : [];
+  const activeDept = deptOptions.some((d) => d.id === deptParam) ? deptParam! : "";
+  const scopedBookCategories = activeDept ? bookCategories.filter((c) => c.department_id === activeDept) : bookCategories;
+  // Sub-category tabs: this book's categories, in sort order, one per label.
+  const tabLabels = [...new Set(scopedBookCategories.map((c) => c.label))];
 
   // Same reasoning extends to the sub-category tabs within a book (e.g.
   // ฝ่ายประเมินผล's own "ภายใน" tab among ธุรการ's "บัญชี"/"บุคคล"/... tabs
@@ -60,7 +77,7 @@ export default async function DocumentNumbersPage({
   // category in the book. Scope to the exact category ids when a tab (not
   // "ทั้งหมด") is selected, same as the book filter above.
   const tabCategoryIds = activeTab
-    ? [...new Set((categories ?? []).filter((c) => bookCategoryIds.includes(c.id) && c.label === activeTab).map((c) => c.id))]
+    ? [...new Set(scopedBookCategories.filter((c) => c.label === activeTab).map((c) => c.id))]
     : null;
 
   // Scoped to one year at a time (never the full 2,800+ row table) — within
@@ -74,6 +91,7 @@ export default async function DocumentNumbersPage({
     .from("document_numbers")
     .select("id, department_id, category_id, seq, doc_no, title, recipient, issued_date, issued_by, attachment_url, remark, created_at")
     .eq("year_be", yearBe);
+  if (activeDept) query = query.eq("department_id", activeDept);
   if (tabCategoryIds) {
     // A specific tab is always a real category — never the "uncategorized"
     // bucket — so no null-row branch is needed here.
@@ -163,7 +181,11 @@ export default async function DocumentNumbersPage({
           years={years}
           activeYear={String(yearBe)}
           activeBook={activeBook}
+          books={visibleBooks}
           activeTab={activeTab}
+          tabLabels={tabLabels}
+          deptOptions={deptOptions}
+          activeDept={activeDept}
           search={search}
           showRemark={isOversight(employee.role) || employee.department_id === DEPT_PA || employee.department_id === DEPT_RD}
         />
