@@ -34,8 +34,10 @@ import {
 import type { QmsDocTypeT, QmsDocTypeCodeT, QmsDocStatusT } from "@/lib/database.types";
 import { DOC_TYPE_CODE_LABEL, PROCESS_LABEL } from "@/lib/qms-dar";
 
-/** Editable Word/Excel source of a form; downloaded via /api/qms/files/[id]. */
-export type QmsDocFile = { id: string; label: string | null; file_name: string };
+/** Editable Word/Excel source of a form. Opened in the Google Drive viewer
+ * (view-only, Drive's own download button); restricted documents instead go
+ * through /api/qms/files/[id] because their Drive files are not shared. */
+export type QmsDocFile = { id: string; label: string | null; file_name: string; google_file_id: string };
 
 const fileKind = (f: QmsDocFile) => (/\.xlsx?$/i.test(f.file_name) ? "Excel" : "Word");
 
@@ -360,12 +362,16 @@ export function QmsDocumentsClient({
                       {doc.files.map((f) => (
                         <span key={f.id} className="inline-flex items-center overflow-hidden rounded-lg border border-primary/30 bg-primary/5">
                           <a
-                            href={`/api/qms/files/${f.id}`}
-                            download
+                            href={
+                              doc.confidentiality === "confidential"
+                                ? `/api/qms/files/${f.id}`
+                                : `https://drive.google.com/file/d/${f.google_file_id}/view`
+                            }
+                            {...(doc.confidentiality === "confidential" ? { download: true } : { target: "_blank", rel: "noopener noreferrer" })}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-primary hover:bg-primary/10"
                           >
                             <Download className="h-3.5 w-3.5" />
-                            ดาวน์โหลด {fileKind(f)}
+                            {doc.confidentiality === "confidential" ? "ดาวน์โหลด" : "เปิดดู"} {fileKind(f)}
                             {f.label ? ` · ${f.label}` : ""}
                           </a>
                           {isDcc &&

@@ -30,9 +30,9 @@ export default async function QmsPage() {
       .order("doc_code")
       .order("created_at", { ascending: false }),
     supabase.from("departments").select("id, name").order("name"),
-    // google_file_id deliberately not selected — the client only needs an id to
-    // hit /api/qms/files/[id].
-    supabase.from("qms_document_files").select("id, document_id, label, file_name, sort_order").order("sort_order"),
+    // google_file_id is needed to link the Drive viewer (non-restricted docs;
+    // restricted ones go through /api/qms/files/[id]). Rows are RLS-filtered.
+    supabase.from("qms_document_files").select("id, document_id, label, file_name, google_file_id, sort_order").order("sort_order"),
   ]);
 
   const filesByDoc = new Map<string, QmsDocFile[]>();

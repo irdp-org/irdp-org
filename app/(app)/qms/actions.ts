@@ -167,7 +167,11 @@ async function attachEditableFile(
       ? await getOrCreateRestrictedPath(["ไฟล์แก้ไขได้", doc.doc_code])
       : await getOrCreatePath([ROOT_FOLDER, "ไฟล์แก้ไขได้", doc.doc_code]);
   const buffer = Buffer.from(await file.arrayBuffer());
-  const uploaded = await uploadToDrive(buffer, downloadName, mime, folderId, { publicLink: false });
+  // Non-restricted forms: view-only link so staff open it in the Drive viewer
+  // (and download from there). Restricted ones stay unshared — see 0063.
+  const uploaded = await uploadToDrive(buffer, downloadName, mime, folderId, {
+    publicLink: doc.confidentiality !== "confidential",
+  });
 
   const { count } = await admin
     .from("qms_document_files")
