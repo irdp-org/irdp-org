@@ -14,14 +14,17 @@ import { sendMail } from "@/lib/gmail";
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
-function fmtDatetime(iso: string) {
-  return new Date(iso).toLocaleString("th-TH", {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Asia/Bangkok",
-  });
+/** "12 ม.ค. 2570 13:00–17:00" (same day) or "12 ม.ค. 2570 13:00 – 13 ม.ค. 2570 09:00" —
+ * the old "12 ม.ค. 13:00 – 12 ม.ค. 17:00" repeated the date and had no year, which
+ * read like two different days. */
+function fmtRange(startIso: string, endIso: string) {
+  const day = (iso: string) =>
+    new Date(iso).toLocaleDateString("th-TH-u-ca-buddhist", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok" });
+  const time = (iso: string) =>
+    new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Bangkok" });
+  return day(startIso) === day(endIso)
+    ? `${day(startIso)} ${time(startIso)}–${time(endIso)}`
+    : `${day(startIso)} ${time(startIso)} – ${day(endIso)} ${time(endIso)}`;
 }
 
 function fmtDate(iso: string) {
@@ -212,7 +215,7 @@ export async function createVanBooking(formData: FormData) {
   if (conflict) {
     const dest = conflict.destination ? ` (ปลายทาง: ${conflict.destination})` : "";
     return {
-      error: `รถตู้ถูกจองไว้แล้วโดย ${conflict.requester_name}${dest} (${fmtDatetime(conflict.start_at)} – ${fmtDatetime(conflict.end_at)})`,
+      error: `รถตู้ถูกจองไว้แล้วโดย ${conflict.requester_name}${dest} (${fmtRange(conflict.start_at, conflict.end_at)})`,
     };
   }
 
@@ -334,7 +337,7 @@ export async function updateVanBooking(id: string, formData: FormData) {
   if (conflict) {
     const destTxt = conflict.destination ? ` (ปลายทาง: ${conflict.destination})` : "";
     return {
-      error: `รถตู้ถูกจองไว้แล้วโดย ${conflict.requester_name}${destTxt} (${fmtDatetime(conflict.start_at)} – ${fmtDatetime(conflict.end_at)})`,
+      error: `รถตู้ถูกจองไว้แล้วโดย ${conflict.requester_name}${destTxt} (${fmtRange(conflict.start_at, conflict.end_at)})`,
     };
   }
 
@@ -434,7 +437,7 @@ export async function createRoomBooking(formData: FormData) {
   if (conflict) {
     const titleTxt = conflict.title ? ` หัวข้อ "${conflict.title}"` : "";
     return {
-      error: `ห้องถูกจองไว้แล้วโดย ${conflict.requester_name}${titleTxt} (${fmtDatetime(conflict.start_at)} – ${fmtDatetime(conflict.end_at)})`,
+      error: `ห้องถูกจองไว้แล้วโดย ${conflict.requester_name}${titleTxt} (${fmtRange(conflict.start_at, conflict.end_at)})`,
     };
   }
 
@@ -563,7 +566,7 @@ export async function createCameraBooking(formData: FormData) {
   if (conflict) {
     const purposeTxt = conflict.purpose ? ` (งาน: ${conflict.purpose})` : "";
     return {
-      error: `กล้องถูกจองไว้แล้วโดย ${conflict.requester_name}${purposeTxt} (${fmtDatetime(conflict.start_at)} – ${fmtDatetime(conflict.end_at)})`,
+      error: `กล้องถูกจองไว้แล้วโดย ${conflict.requester_name}${purposeTxt} (${fmtRange(conflict.start_at, conflict.end_at)})`,
     };
   }
 
@@ -634,7 +637,7 @@ export async function updateCameraBooking(id: string, formData: FormData) {
   if (conflict) {
     const purposeTxt = conflict.purpose ? ` (งาน: ${conflict.purpose})` : "";
     return {
-      error: `กล้องถูกจองไว้แล้วโดย ${conflict.requester_name}${purposeTxt} (${fmtDatetime(conflict.start_at)} – ${fmtDatetime(conflict.end_at)})`,
+      error: `กล้องถูกจองไว้แล้วโดย ${conflict.requester_name}${purposeTxt} (${fmtRange(conflict.start_at, conflict.end_at)})`,
     };
   }
 
@@ -898,7 +901,7 @@ export async function updateRoomBooking(id: string, formData: FormData) {
   if (conflict) {
     const titleTxt = conflict.title ? ` หัวข้อ "${conflict.title}"` : "";
     return {
-      error: `ห้องถูกจองไว้แล้วโดย ${conflict.requester_name}${titleTxt} (${fmtDatetime(conflict.start_at)} – ${fmtDatetime(conflict.end_at)})`,
+      error: `ห้องถูกจองไว้แล้วโดย ${conflict.requester_name}${titleTxt} (${fmtRange(conflict.start_at, conflict.end_at)})`,
     };
   }
 
