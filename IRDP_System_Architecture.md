@@ -267,7 +267,8 @@ erDiagram
 ---
 
 ## 11. สรุปการตั้งบัญชี (จากที่คุยกันรอบก่อน)
-- GitHub Org `irdp-org` (repo private) · Supabase Org ใหม่ (region Singapore) · Vercel Team ใหม่ ของ irdp.org
+- GitHub Org `irdp-org` (repo private) · Supabase Org ใหม่ · Vercel Team ใหม่ ของ irdp.org
+- **Region จริง (ตรวจ 2 ธ.ค. 2569):** Supabase อยู่ **Tokyo (ap-northeast-1)** ไม่ใช่ Singapore ตามแผนเดิม → Vercel Functions ตั้งเป็น **`hnd1` (Tokyo)** ใน `vercel.json` ให้อยู่ที่เดียวกับฐานข้อมูล (เดิมเป็นค่า default `iad1` สหรัฐฯ ทุก query ต้องข้ามแปซิฟิก) — ห้ามลบ `regions` ออก
 - Claude Code: เปิด **โฟลเดอร์โปรเจกต์ใหม่** แยกจาก proppsy; Supabase MCP ใช้ `?project_ref=<ใหม่>&read_only=true`; Vercel MCP `vercel mcp --project`/`--team`
 
 ---

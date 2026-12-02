@@ -21,6 +21,16 @@ const nextConfig: NextConfig = {
       // video clip without requiring a separate chunked-upload path.
       bodySizeLimit: "100mb",
     },
+    // Keep a visited page in the browser's router cache for 30s, so switching
+    // back and forth between bottom-nav tabs is instant instead of a fresh
+    // server round trip each time (Next 15+ default is 0 = always refetch).
+    // A user's own changes still show at once: every mutation is a Server
+    // Action that calls revalidatePath/router.refresh(), which clears this
+    // cache. Only other people's edits can take up to 30s to appear on a page
+    // you just came back to.
+    staleTimes: {
+      dynamic: 30,
+    },
   },
 };
 
