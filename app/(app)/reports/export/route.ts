@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee } from "@/lib/auth";
 import { LEAVE_LABELS_TH } from "@/lib/leave";
+import { bkkTimeHHMM } from "@/lib/format-th";
 
 const ALLOWED = ["hr", "admin", "exec"];
 
@@ -164,8 +165,8 @@ export async function GET(req: NextRequest) {
     const emp = empMap.get(r.employee_id);
     const deptName = deptMap.get(emp?.department_id ?? "") ?? "";
     const typeLabel = FIELD_TYPE_TH[r.type] ?? r.type;
-    const startTime = r.planned_start ? r.planned_start.slice(11, 16) : "";
-    const endTime = r.planned_end ? r.planned_end.slice(11, 16) : "";
+    const startTime = r.planned_start ? bkkTimeHHMM(r.planned_start) : "";
+    const endTime = r.planned_end ? bkkTimeHHMM(r.planned_end) : "";
     const statusTh: Record<string, string> = {
       draft: "แบบร่าง", submitted: "รออนุมัติ", approved: "อนุมัติ",
       rejected: "ปฏิเสธ", returned: "ตีกลับ", cancelled: "ยกเลิก",

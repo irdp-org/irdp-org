@@ -37,6 +37,15 @@ export function bkkDateKey(value: string | Date): string {
   return d.toLocaleDateString("en-CA", { timeZone: TZ });
 }
 
+/** 24-hour "HH:mm" of an instant as seen in Bangkok — for time inputs and
+ * report columns. Never slice(11, 16) an ISO string for this: PostgREST returns
+ * timestamptz in UTC ("...T01:30:00+00:00"), so slicing yields 01:30 for an
+ * 08:30 Bangkok time (7 hours early). */
+export function bkkTimeHHMM(value: string | Date): string {
+  const d = typeof value === "string" ? new Date(value) : value;
+  return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: TZ });
+}
+
 /** Year (Gregorian) and 0-based month of an instant as seen in Bangkok. */
 export function bkkYearMonth(value: string | Date): { y: number; m: number } {
   const d = typeof value === "string" ? new Date(value) : value;

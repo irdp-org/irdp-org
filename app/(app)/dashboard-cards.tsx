@@ -17,6 +17,7 @@ import { LEAVE_LABELS_TH } from "@/lib/leave";
 import { previewWeeklyOt } from "@/lib/ot";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { bkkDateKey } from "@/lib/format-th";
 
 // ─── Leave Balance ────────────────────────────────────────────────────────────
 export async function LeaveBalanceCard() {
@@ -139,7 +140,7 @@ export async function WeeklyOtCard() {
   const employee = await getCurrentEmployee();
   if (!employee) return null;
   const supabase = await createClient();
-  const weeklyOt = await previewWeeklyOt(supabase, employee.id, new Date().toISOString().slice(0, 10));
+  const weeklyOt = await previewWeeklyOt(supabase, employee.id, bkkDateKey(new Date()));
 
   return (
     <Card>

@@ -9,6 +9,7 @@ import { LEAVE_LABELS_TH, LEAVE_STATUS_LABELS_TH } from "@/lib/leave";
 import { FIELD_TYPE_LABELS_TH, FIELD_STATUS_LABELS_TH } from "@/lib/ot";
 import { ReportClient, type ReportData } from "@/components/reports/ReportClient";
 import { ReportTable, type ReportRow } from "@/components/reports/ReportTable";
+import { bkkTimeHHMM } from "@/lib/format-th";
 
 const ALLOWED = ["hr", "admin", "exec", "dept_head"];
 
@@ -180,7 +181,7 @@ export default async function ReportsPage({
     filteredLeaveDetail.map((r) => getSignedUrl("leave-certs", r.cert_url))
   );
 
-  const timeLabel = (iso: string | null) => (iso ? iso.slice(11, 16) : null);
+  const timeLabel = (iso: string | null) => (iso ? bkkTimeHHMM(iso) : null);
 
   const tableRows: ReportRow[] = [
     ...filteredLeaveDetail.map((r, i) => ({

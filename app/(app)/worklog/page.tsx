@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/shell/PageHeader";
 import { FIELD_TYPE_LABELS_TH } from "@/lib/ot";
 import { LEAVE_LABELS_TH } from "@/lib/leave";
 import { WorkDiaryClient, type DiaryDay, type DiaryEntry } from "@/components/worklog/WorkDiaryClient";
+import { bkkTimeHHMM } from "@/lib/format-th";
 
 function monthBounds(month: string) {
   const [y, m] = month.split("-").map(Number);
@@ -153,7 +154,7 @@ export default async function WorkLogPage({
       id: f.id,
       kind: "field",
       typeLabel,
-      timeLabel: f.planned_start && f.planned_end ? `${f.planned_start.slice(11, 16)}–${f.planned_end.slice(11, 16)} น.` : null,
+      timeLabel: f.planned_start && f.planned_end ? `${bkkTimeHHMM(f.planned_start)}–${bkkTimeHHMM(f.planned_end)} น.` : null,
       detail: f.reason,
       projectName: null,
       attachmentUrl: null,

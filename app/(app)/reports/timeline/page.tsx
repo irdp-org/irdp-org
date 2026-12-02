@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/shell/PageHeader";
 import { LEAVE_LABELS_TH, LEAVE_STATUS_LABELS_TH } from "@/lib/leave";
 import { FIELD_TYPE_LABELS_TH, FIELD_STATUS_LABELS_TH } from "@/lib/ot";
 import { TimelineClient, type TimelineDay, type TimelineEntry } from "@/components/reports/TimelineClient";
+import { bkkTimeHHMM } from "@/lib/format-th";
 
 const ALLOWED = ["hr", "admin", "exec", "dept_head"];
 
@@ -90,7 +91,7 @@ export default async function TimelinePage({
       detail: f.reason,
       time:
         f.planned_start && f.planned_end
-          ? `${f.planned_start.slice(11, 16)}–${f.planned_end.slice(11, 16)}`
+          ? `${bkkTimeHHMM(f.planned_start)}–${bkkTimeHHMM(f.planned_end)}`
           : null,
       status: FIELD_STATUS_LABELS_TH[f.status],
     });

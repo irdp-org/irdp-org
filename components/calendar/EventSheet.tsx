@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { createOrgEvent, updateOrgEvent, deleteOrgEvent } from "@/app/(app)/calendar/actions";
 import type { Database } from "@/lib/database.types";
+import { bkkDateKey, bkkTimeHHMM } from "@/lib/format-th";
 
 type CalType = Database["public"]["Enums"]["cal_type_t"];
 
@@ -58,11 +59,13 @@ export function EventSheet({
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
+  // Bangkok wall-clock, not the UTC slice of the ISO string (which showed
+  // times 7h early and the previous date for all-day events starting 00:00).
   function toDateInput(iso?: string | null) {
-    return iso ? iso.slice(0, 10) : "";
+    return iso ? bkkDateKey(iso) : "";
   }
   function toTimeInput(iso?: string | null) {
-    return iso ? iso.slice(11, 16) : "";
+    return iso ? bkkTimeHHMM(iso) : "";
   }
 
   function handleSubmit(e: React.FormEvent) {

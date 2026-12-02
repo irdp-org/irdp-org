@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee } from "@/lib/auth";
+import { bkkDateKey } from "@/lib/format-th";
 
 function guessContentType(ext: string): string {
   const map: Record<string, string> = {
@@ -77,7 +78,7 @@ export async function createDocumentNumber(formData: FormData) {
 
   const title = String(formData.get("title") ?? "").trim();
   if (!title) return { error: "กรุณากรอกชื่อเรื่อง" };
-  const issuedDate = String(formData.get("issuedDate") ?? "") || new Date().toISOString().slice(0, 10);
+  const issuedDate = String(formData.get("issuedDate") ?? "") || bkkDateKey(new Date());
   const yearBe = new Date(issuedDate).getFullYear() + 543;
   const recipientInput = String(formData.get("recipient") ?? "").trim();
   const categoryInput = String(formData.get("category") ?? "").trim();

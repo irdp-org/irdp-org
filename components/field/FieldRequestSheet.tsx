@@ -15,7 +15,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
-import { TimeInput } from "@/components/ui/time-input";
+import { FormTimeInput } from "@/components/ui/form-time-input";
+import { bkkTimeHHMM } from "@/lib/format-th";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
@@ -46,7 +47,7 @@ type ExistingRequest = {
 };
 
 function toTimeInput(iso: string | null) {
-  return iso ? iso.slice(11, 16) : "";
+  return iso ? bkkTimeHHMM(iso) : "";
 }
 
 export function FieldRequestSheet({
@@ -281,11 +282,11 @@ export function FieldRequestSheet({
           <div className="grid grid-cols-2 gap-3">
             <div className="flex flex-col gap-1.5">
               <Label>เวลาเริ่ม</Label>
-              <TimeInput {...form.register("plannedStart")} />
+              <FormTimeInput control={form.control} name="plannedStart" />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label>เวลาสิ้นสุด</Label>
-              <TimeInput {...form.register("plannedEnd")} />
+              <FormTimeInput control={form.control} name="plannedEnd" />
             </div>
           </div>
           {(form.formState.errors.plannedStart || form.formState.errors.plannedEnd) && (

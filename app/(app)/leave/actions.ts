@@ -12,6 +12,7 @@ import {
   LEAVE_LABELS_TH,
   type LeaveRequestInput,
 } from "@/lib/leave";
+import { bkkDateKey } from "@/lib/format-th";
 
 // Matches leave-certs' allowed_mime_types exactly (0002_storage.sql).
 const EXT_TO_MIME: Record<string, string> = {
@@ -191,7 +192,7 @@ export async function updateLeaveRequest(id: string, formData: FormData) {
   const parsed = leaveRequestSchema.safeParse(raw);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "ข้อมูลไม่ถูกต้อง" };
 
-  const today2 = new Date().toISOString().slice(0, 10);
+  const today2 = bkkDateKey(new Date());
   if (parsed.data.startDate < today2 && employee.role !== "hr" && employee.role !== "admin") {
     return { error: "ไม่สามารถยื่นลาย้อนหลังได้ กรุณาเลือกวันที่ตั้งแต่วันนี้เป็นต้นไป" };
   }

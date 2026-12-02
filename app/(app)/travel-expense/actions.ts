@@ -440,6 +440,7 @@ export async function generateTravelDoc(id: string, sendEmail: boolean, approver
 
   // Filenames collide easily (same person, same day, multiple trips) since
   // the name used to be just "ใบรับรองแทนใบเสร็จ-<ชื่อ>" — stamp date+time.
+  // eslint-disable-next-line no-restricted-syntax -- opaque filename stamp, not a displayed time
   const stamp = dLabel(new Date().toISOString()).replace(/\s+/g, "") + "-" + new Date().toISOString().slice(11, 16).replace(":", "");
 
   // Same "เบิกค่าเดินทาง/<year>/<month>/<name>" folder the evidence photos
