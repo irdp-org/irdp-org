@@ -8,7 +8,8 @@ import { ALL_BOOKS, BOOK_INTERNAL, bookOf } from "@/lib/document-number-books";
 export const dynamic = "force-dynamic";
 
 const EARLIEST_YEAR_BE = 2560; // bounds the year picker; no query needed to build it
-const DEPT_PA = "0a6d5693-1e48-4d25-adee-4c720519fa28"; // ฝ่ายประเมินผล — only dept whose register uses หมายเหตุ
+const DEPT_PA = "0a6d5693-1e48-4d25-adee-4c720519fa28"; // ฝ่ายประเมินผล — uses หมายเหตุ
+const DEPT_RD = "83b3811e-edc4-4d83-97a0-c90c4669fea9"; // ฝ่ายวิจัยและพัฒนา — uses หมายเหตุ (จาก / ผู้ปฏิบัติงาน ที่ย้ายมาจากทะเบียนเดิม)
 
 function escapeIlike(s: string) {
   // Escape PostgREST's pattern-matching special chars so a literal search
@@ -164,7 +165,7 @@ export default async function DocumentNumbersPage({
           activeBook={activeBook}
           activeTab={activeTab}
           search={search}
-          showRemark={isOversight(employee.role) || employee.department_id === DEPT_PA}
+          showRemark={isOversight(employee.role) || employee.department_id === DEPT_PA || employee.department_id === DEPT_RD}
         />
       </div>
     </div>
