@@ -22,6 +22,8 @@ import { SortableTable, type Column } from "@/components/shared/SortableTable";
 import { VanBookingSheet, type EmployeeOption } from "./VanBookingSheet";
 import { cancelVanBooking, adminDeleteVanBooking, generateVanDoc } from "@/app/(app)/booking/actions";
 import { GenerateDocButton } from "./GenerateDocButton";
+import { VanBookingHistory } from "./VanBookingHistory";
+import { cn } from "@/lib/utils";
 
 export type VanBookingRow = {
   id: string;
@@ -50,6 +52,8 @@ export type VehicleInfo = {
 
 type Props = {
   bookings: VanBookingRow[];
+  /** Every van booking ever made (any date/status) — feeds the history view. */
+  history: VanBookingRow[];
   vehicle: VehicleInfo | null;
   employees: EmployeeOption[];
   currentEmployeeId: string;
@@ -80,11 +84,13 @@ function formatTimeRange(startAt: string, endAt: string) {
 
 export function VanBookingClient({
   bookings,
+  history,
   vehicle,
   employees,
   currentEmployeeId,
   canEdit,
 }: Props) {
+  const [view, setView] = useState<"upcoming" | "history">("upcoming");
   const router = useRouter();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<VanBookingRow | null>(null);
@@ -275,8 +281,31 @@ export function VanBookingClient({
         </Button>
       </div>
 
+      <div className="flex rounded-xl border border-border bg-surface p-1 text-sm">
+        {(
+          [
+            ["upcoming", "กำลังจะถึง"],
+            ["history", "ประวัติการจอง"],
+          ] as const
+        ).map(([v, label]) => (
+          <button
+            key={v}
+            type="button"
+            onClick={() => setView(v)}
+            className={cn(
+              "flex-1 rounded-lg px-3 py-1.5 font-medium transition-colors",
+              view === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       {/* Booking list */}
-      {bookings.length === 0 ? (
+      {view === "history" ? (
+        <VanBookingHistory rows={history} currentEmployeeId={currentEmployeeId} />
+      ) : bookings.length === 0 ? (
         <EmptyState icon={Bus} title="ยังไม่มีการจองรถตู้ใน 30 วันข้างหน้า" description="กดปุ่ม 'จอง' เพื่อจองรถตู้ส่วนกลาง" />
       ) : (
         <SortableTable columns={columns} rows={bookings} rowKey={(b) => b.id} />

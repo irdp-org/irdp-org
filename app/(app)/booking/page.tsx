@@ -182,7 +182,7 @@ export default async function BookingPage({
   const [{ data: calVan }, { data: calRoom }, { data: calCamera }] = await Promise.all([
     supabase
       .from("van_bookings")
-      .select("id, requester_id, destination, purpose, start_at, end_at, status, has_tollway, has_fuel, other_expense"),
+      .select("id, vehicle_id, requester_id, destination, purpose, start_at, end_at, status, has_tollway, has_fuel, other_expense, generated_doc_url"),
     supabase.from("room_bookings").select("id, requester_id, room_id, title, start_at, end_at, status, equipment"),
     supabase.from("camera_bookings").select("id, requester_id, location, purpose, start_at, end_at, status"),
   ]);
@@ -209,6 +209,26 @@ export default async function BookingPage({
     list.push(calNameById.get(p.employee_id) ?? "—");
     calPassengersByBooking.set(p.booking_id, list);
   }
+
+  // Full van history (same rows the calendar already loaded — no extra query).
+  const vanHistory: VanBookingRow[] = (calVan ?? []).map((b) => ({
+    id: b.id,
+    vehicle_id: b.vehicle_id,
+    requester_id: b.requester_id,
+    requester_name: calNameById.get(b.requester_id) ?? "—",
+    destination: b.destination,
+    purpose: b.purpose,
+    start_at: b.start_at,
+    end_at: b.end_at,
+    status: b.status as "booked" | "cancelled",
+    has_tollway: b.has_tollway,
+    has_fuel: b.has_fuel,
+    other_expense: b.other_expense,
+    passengers: (calPassengersRaw ?? [])
+      .filter((p) => p.booking_id === b.id)
+      .map((p) => ({ employee_id: p.employee_id, full_name: calNameById.get(p.employee_id) ?? "—" })),
+    generated_doc_url: b.generated_doc_url,
+  }));
 
   const calendarEvents = [
     ...(calVan ?? []).map((b) => {
@@ -382,6 +402,7 @@ export default async function BookingPage({
           <TabsContent value="van">
             <VanBookingClient
               bookings={vanBookings}
+              history={vanHistory}
               vehicle={vehicleInfo}
               employees={employeeOptions}
               currentEmployeeId={employee.id}
