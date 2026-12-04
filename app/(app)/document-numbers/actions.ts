@@ -71,6 +71,19 @@ async function uploadAttachment(file: File, deptName: string, yearBe: number) {
   return { driveId: up.id, url: up.webViewLink };
 }
 
+/** เล่มงานบุคคล: these categories have no `code`, so the generic fallback would
+ * put the whole category label into the number ("2026/งานบุคคล - …/0010").
+ * Use each register's own established format instead. The two contract
+ * registers (running number across years, "123/2569", "C19/2569") can't be
+ * derived from a per-year sequence, so they keep the generic fallback. */
+function hrBookDocNo(label: string, yearCe: number, seq: number): string | null {
+  if (!label.startsWith("งานบุคคล")) return null;
+  const short = label.replace(/^งานบุคคล\s*-\s*/, "").trim();
+  if (short === "สัญญาที่ปรึกษา") return `IRDP${yearCe}/${String(seq).padStart(4, "0")}`;
+  if (short === "คำสั่ง" || short === "ประกาศ" || short === "ระเบียบ") return `${yearCe}/${short}/${String(seq).padStart(3, "0")}`;
+  return null;
+}
+
 export async function createDocumentNumber(formData: FormData) {
   const employee = await getCurrentEmployee();
   if (!employee) return { error: "unauthorized" };
@@ -102,9 +115,11 @@ export async function createDocumentNumber(formData: FormData) {
   const categoryId = categoryInput ? await getOrCreateCategoryId(categoryInput, employee.department_id, employee.id) : null;
   const recipient = recipientInput ? await getOrCreateRecipient(recipientInput, employee.id) : null;
   let categoryCode: string | null = null;
+  let categoryLabel: string | null = null;
   let isExternalBook = false;
   if (categoryId) {
     const { data: cat } = await admin.from("document_categories").select("code, label").eq("id", categoryId).single();
+    categoryLabel = cat?.label ?? null;
     categoryCode = cat?.code ?? cat?.label ?? null;
     isExternalBook = !!cat?.label?.startsWith("ภายนอก");
   }
@@ -122,7 +137,10 @@ export async function createDocumentNumber(formData: FormData) {
   const yearCe = yearBe - 543;
   // เล่มภายนอก uses "IRDP{year}/{code}/{seq}" (matches the imported rows
   // already in that book) — every other register keeps "{year}/{code}/{seq}".
-  const docNo = categoryCode
+  const hrDocNo = categoryLabel ? hrBookDocNo(categoryLabel, yearCe, seq) : null;
+  const docNo = hrDocNo
+    ? hrDocNo
+    : categoryCode
     ? isExternalBook
       ? `IRDP${yearCe}/${categoryCode}/${String(seq).padStart(4, "0")}`
       : `${yearCe}/${categoryCode}/${String(seq).padStart(4, "0")}`
