@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee } from "@/lib/auth";
+import { attachmentHeader } from "@/lib/content-disposition";
 
 // Plain header-only CSV, column order matching importParticipants'
 // expectations exactly (see actions.ts) — deliberately NOT the same shape as
@@ -29,7 +30,7 @@ export async function GET(
   return new NextResponse(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="แม่แบบรายชื่อ_${safeName}_รุ่น${batch.batch_no ?? ""}.csv"`,
+      "Content-Disposition": attachmentHeader(`แม่แบบรายชื่อ_${safeName}_รุ่น${batch.batch_no ?? ""}.csv`),
     },
   });
 }

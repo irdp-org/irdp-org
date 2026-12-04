@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee } from "@/lib/auth";
+import { attachmentHeader } from "@/lib/content-disposition";
 
 function esc(v: string | number | null | undefined) {
   const s = String(v ?? "");
@@ -44,7 +45,7 @@ export async function GET(
   return new NextResponse(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="participants_${safeName}_batch${batch.batch_no ?? ""}.csv"`,
+      "Content-Disposition": attachmentHeader(`participants_${safeName}_batch${batch.batch_no ?? ""}.csv`),
     },
   });
 }

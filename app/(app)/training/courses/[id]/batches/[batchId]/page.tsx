@@ -62,12 +62,12 @@ export default async function BatchDetailPage({
             <Users className="h-4 w-4 text-blue-500" />
             ผู้เข้าอบรม ({participants?.length ?? 0} คน)
           </h3>
-          <Link
+          <a
             href={`/training/courses/${id}/batches/${batchId}/export`}
             className="text-xs text-blue-600 hover:underline"
           >
             ดาวน์โหลด CSV
-          </Link>
+          </a>
         </div>
         <ParticipantsClient
           courseId={id}
