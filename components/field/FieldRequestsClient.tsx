@@ -56,6 +56,7 @@ export type OwnFieldRequest = {
   checkins?: {
     kind: CheckinKindT;
     happened_at: string;
+    is_auto?: boolean;
     distance_m?: number | null;
     within_radius?: boolean | null;
     selfie_url?: string | null;
@@ -450,7 +451,10 @@ export function FieldRequestsClient({
                         <div key={i} className="flex flex-col gap-1.5 rounded-lg bg-surface px-3 py-2 text-xs">
                           <div className="flex items-center justify-between">
                             <span className="font-medium text-foreground">{kindLabel[c.kind] ?? c.kind}</span>
-                            <span className="text-muted-foreground">{format(new Date(c.happened_at), "HH:mm น.")}</span>
+                            <span className="text-muted-foreground">
+                              {format(new Date(c.happened_at), "HH:mm น.")}
+                              {c.is_auto && <span className="ml-1 text-warning">(ระบบเช็คเอ้าท์อัตโนมัติ)</span>}
+                            </span>
                           </div>
                           {c.within_radius != null && (
                             <span

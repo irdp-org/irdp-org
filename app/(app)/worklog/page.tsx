@@ -61,7 +61,7 @@ export default async function WorkLogPage({
     await Promise.all([
       supabase
         .from("work_logs")
-        .select("id, work_date, start_time, end_time, tasks, project_id, attachment_url")
+        .select("id, work_date, start_time, end_time, end_auto, tasks, project_id, attachment_url")
         .eq("employee_id", viewingId)
         .gte("work_date", from)
         .lte("work_date", to),
@@ -136,7 +136,14 @@ export default async function WorkLogPage({
       id: w.id,
       kind: "worklog",
       typeLabel: "ปกติ",
-      timeLabel: w.start_time && w.end_time ? `${w.start_time.slice(0, 5)}–${w.end_time.slice(0, 5)} น.` : null,
+      timeLabel: w.start_time && w.end_time
+        ? `${w.start_time.slice(0, 5)}–${w.end_time.slice(0, 5)} น.`
+        : w.start_time
+          ? `${w.start_time.slice(0, 5)} น. – (ยังไม่เช็คเอ้าท์)`
+          : null,
+      startTime: w.start_time?.slice(0, 5) ?? null,
+      endTime: w.end_time?.slice(0, 5) ?? null,
+      endAuto: w.end_auto,
       detail: w.tasks,
       projectName: w.project_id ? projectNameById.get(w.project_id) ?? null : null,
       attachmentUrl: w.attachment_url,

@@ -6,6 +6,7 @@ import { Plus, Trash2, Pencil, Camera, User, Download, Upload } from "lucide-rea
 import { Button } from "@/components/ui/button";
 import { SortableTable, type Column } from "@/components/shared/SortableTable";
 import { addParticipant, updateParticipant, deleteParticipant, importParticipants } from "@/app/(app)/training/courses/actions";
+import { csvToObjects } from "@/lib/csv";
 
 const MAX_PHOTO_BYTES = 3 * 1024 * 1024;
 
@@ -23,57 +24,7 @@ const CSV_HEADER_KEY: Record<string, string> = {
   "หมายเหตุ": "note",
 };
 
-/** Minimal RFC4180-ish CSV parser — quoted fields, embedded commas/newlines,
- * escaped "" for a literal quote. Good enough for a file round-tripped
- * through the template this same app generates (and Excel/Sheets exports,
- * which follow the same quoting rules). */
-function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let inQuotes = false;
-  const s = text.replace(/^﻿/, "");
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (inQuotes) {
-      if (c === '"') {
-        if (s[i + 1] === '"') { field += '"'; i++; } else inQuotes = false;
-      } else {
-        field += c;
-      }
-    } else if (c === '"') {
-      inQuotes = true;
-    } else if (c === ",") {
-      row.push(field);
-      field = "";
-    } else if (c === "\r") {
-      // skip — \n (below) terminates the row
-    } else if (c === "\n") {
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = "";
-    } else {
-      field += c;
-    }
-  }
-  if (field !== "" || row.length > 0) {
-    row.push(field);
-    rows.push(row);
-  }
-  return rows.filter((r) => r.some((c) => c.trim() !== ""));
-}
-
-function csvToParticipantRows(text: string): Record<string, string>[] {
-  const rows = parseCsv(text);
-  if (rows.length < 2) return [];
-  const keys = rows[0].map((h) => CSV_HEADER_KEY[h.trim()] ?? h.trim());
-  return rows.slice(1).map((cells) => {
-    const obj: Record<string, string> = {};
-    keys.forEach((key, i) => { obj[key] = (cells[i] ?? "").trim(); });
-    return obj;
-  });
-}
+const csvToParticipantRows = (text: string) => csvToObjects(text, CSV_HEADER_KEY);
 
 type Participant = {
   id: string;

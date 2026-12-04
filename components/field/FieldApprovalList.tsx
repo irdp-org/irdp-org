@@ -47,6 +47,7 @@ import type { RoleT, RequestStatusT, AttendanceTypeT, CheckinKindT } from "@/lib
 export type FieldCheckinInfo = {
   kind: CheckinKindT;
   happened_at: string;
+  is_auto?: boolean;
   distance_m: number | null;
   within_radius: boolean | null;
   selfie_url: string | null;
@@ -193,6 +194,7 @@ function CheckinSummary({ checkins, onEnlarge }: { checkins: FieldCheckinInfo[];
           <div className="flex items-center gap-2">
             <span className="font-medium text-foreground">{CHECKIN_KIND_LABELS_TH[c.kind]}</span>
             <span className="text-muted-foreground">{formatThaiDate(new Date(c.happened_at), { day: "numeric", month: "short" })} {format(new Date(c.happened_at), "HH:mm")}</span>
+            {c.is_auto && <Badge variant="outline" className="border-warning/40 text-warning">อัตโนมัติ</Badge>}
             {c.within_radius != null &&
               (c.within_radius ? (
                 <Badge className="gap-1 bg-success/10 text-success hover:bg-success/10">

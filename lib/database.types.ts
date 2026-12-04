@@ -39,6 +39,12 @@ export type QmsDocStatusT = "active" | "superseded" | "obsolete";
 // predates "SD" and altering it isn't worth the migration risk.
 export type QmsDocTypeCodeT = "QM" | "PM" | "WI" | "FM" | "SD";
 export type QmsConfidentialityT = "public" | "internal" | "confidential";
+// 0066_tasks.sql
+export type TaskKindT = "task" | "it_request";
+export type TaskPriorityT = "low" | "normal" | "high" | "urgent";
+export type TaskStatusT = "todo" | "in_progress" | "waiting" | "done" | "cancelled";
+// 0067_knowledge.sql — kb_articles.images jsonb shape
+export type KbImage = { name: string; url: string; view_url: string; drive_id: string };
 export type QmsDarActionT = "create" | "revise" | "cancel";
 export type QmsDarStatusT = "pending" | "approved" | "returned" | "cancelled";
 export type QmsQmrDecisionT = "approve" | "meeting" | "other";
@@ -241,6 +247,7 @@ export interface Database {
         work_date: string;
         start_time: string | null;
         end_time: string | null;
+        end_auto: boolean;
         tasks: string | null;
         project_id: string | null;
         attachment_url: string | null;
@@ -351,6 +358,129 @@ export interface Database {
         { employee_id: string; added_at: string },
         { employee_id: string }
       >;
+      // 0067_knowledge.sql
+      kb_articles: TableShape<
+        {
+          id: string;
+          title: string;
+          category: string;
+          tags: string[];
+          problem: string | null;
+          solution: string | null;
+          images: KbImage[];
+          author_id: string | null;
+          source_task_id: string | null;
+          view_count: number;
+          created_at: string;
+          updated_at: string;
+        },
+        {
+          title: string;
+          category?: string;
+          tags?: string[];
+          problem?: string | null;
+          solution?: string | null;
+          images?: KbImage[];
+          author_id?: string | null;
+          source_task_id?: string | null;
+        }
+      >;
+      // 0066_tasks.sql
+      it_team: TableShape<{ employee_id: string; added_at: string }, { employee_id: string }>;
+      tasks: TableShape<
+        {
+          id: string;
+          kind: TaskKindT;
+          title: string;
+          detail: string | null;
+          plan_name: string | null;
+          department_id: string | null;
+          created_by: string;
+          assignee_id: string | null;
+          due_date: string | null;
+          priority: TaskPriorityT;
+          status: TaskStatusT;
+          it_category: string | null;
+          location: string | null;
+          result_note: string | null;
+          completed_at: string | null;
+          drive_folder_id: string | null;
+          created_at: string;
+          updated_at: string;
+        },
+        {
+          kind?: TaskKindT;
+          title: string;
+          detail?: string | null;
+          plan_name?: string | null;
+          department_id?: string | null;
+          created_by: string;
+          assignee_id?: string | null;
+          due_date?: string | null;
+          priority?: TaskPriorityT;
+          status?: TaskStatusT;
+          it_category?: string | null;
+          location?: string | null;
+          result_note?: string | null;
+          completed_at?: string | null;
+          drive_folder_id?: string | null;
+        }
+      >;
+      task_files: TableShape<{
+        id: string;
+        task_id: string;
+        drive_file_id: string;
+        name: string;
+        mime_type: string | null;
+        web_view_link: string;
+        uploaded_by: string | null;
+        created_at: string;
+      }>;
+      task_updates: TableShape<{
+        id: string;
+        task_id: string;
+        actor_id: string | null;
+        body: string | null;
+        from_status: string | null;
+        to_status: string | null;
+        created_at: string;
+      }>;
+      // 0065_tms_contacts.sql
+      tms_speakers: TableShape<{
+        id: string;
+        prefix: string | null;
+        first_name: string;
+        last_name: string | null;
+        title: string | null;
+        organization: string | null;
+        topics: string[];
+        phone: string | null;
+        email: string | null;
+        line_id: string | null;
+        secretary_name: string | null;
+        secretary_phone: string | null;
+        secretary_email: string | null;
+        note: string | null;
+        created_by: string | null;
+        created_at: string;
+        updated_at: string;
+      }>;
+      tms_mailing_contacts: TableShape<{
+        id: string;
+        category: string;
+        recipient: string | null;
+        organization: string;
+        division: string | null;
+        address: string | null;
+        province: string | null;
+        postal_code: string | null;
+        phone: string | null;
+        email: string | null;
+        note: string | null;
+        created_by: string | null;
+        created_at: string;
+        updated_at: string;
+      }>;
       qms_qmr: TableShape<
         { employee_id: string; added_at: string },
         { employee_id: string }
@@ -583,6 +713,7 @@ export interface Database {
         within_radius: boolean | null;
         selfie_url: string | null;
         photo_url: string | null;
+        is_auto: boolean;
         created_at: string;
       }>;
       vehicles: TableShape<{
@@ -679,6 +810,7 @@ export interface Database {
           within_radius: boolean | null;
           checked_in_at: string;
           checked_out_at: string | null;
+          auto_checked_out: boolean;
           created_at: string;
         },
         {
@@ -1016,6 +1148,10 @@ export interface Database {
       };
     };
     Functions: {
+      kb_increment_view: {
+        Args: { p_id: string };
+        Returns: undefined;
+      };
       fn_compute_ot: {
         Args: { p_emp: string; p_date: string; p_start: string; p_end: string };
         Returns: {

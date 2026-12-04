@@ -1,0 +1,20 @@
+name: Task due reminders
+
+# Fires once daily at 08:00 Bangkok (01:00 UTC): notifies each assignee of
+# tasks due today or overdue (/api/cron/task-reminders). Same repository
+# secrets as wfh-reminders.yml:
+#   CRON_SECRET   same value as the Vercel project's CRON_SECRET env var
+#   APP_URL       the deployed app's base URL
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch: {}
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call task-reminders cron route
+        run: |
+          curl -sf -X GET "${{ secrets.APP_URL }}/api/cron/task-reminders" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"

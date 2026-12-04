@@ -44,6 +44,11 @@ export type DiaryEntry = {
   kind: "worklog" | "field" | "leave";
   typeLabel: string;
   timeLabel: string | null;
+  /** Raw HH:mm for the edit form (worklog entries only). */
+  startTime?: string | null;
+  endTime?: string | null;
+  /** end time was filled by the nightly auto check-out, not by the person. */
+  endAuto?: boolean;
   detail: string | null;
   projectName: string | null;
   attachmentUrl: string | null;
@@ -389,7 +394,10 @@ export function WorkDiaryClient({
                       )}
                     </div>
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2 text-foreground">{e.timeLabel ?? "-"}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-foreground">
+                    {e.timeLabel ?? "-"}
+                    {e.endAuto && <span className="ml-1 text-xs text-warning">(ระบบเช็คเอ้าท์อัตโนมัติ)</span>}
+                  </td>
                   <td className="px-3 py-2">
                     {e.projectName && <p className="text-xs text-primary">โครงการ: {e.projectName}</p>}
                     {e.detail && <p className="text-foreground">{e.detail}</p>}
@@ -414,8 +422,8 @@ export function WorkDiaryClient({
                             setEditing({
                               id: e.id,
                               work_date: d.date,
-                              start_time: e.timeLabel ? e.timeLabel.split("–")[0].trim() : null,
-                              end_time: e.timeLabel ? e.timeLabel.split("–")[1]?.replace(" น.", "").trim() ?? null : null,
+                              start_time: e.startTime ?? null,
+                              end_time: e.endTime ?? null,
                               tasks: e.detail,
                               projectName: e.projectName,
                             });

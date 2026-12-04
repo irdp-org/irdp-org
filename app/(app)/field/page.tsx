@@ -39,7 +39,7 @@ export default async function FieldPage({
   const { data: myCheckins } = requestIds.length
     ? await supabase
         .from("attendance_checkins")
-        .select("field_request_id, kind, happened_at, distance_m, within_radius, selfie_url, photo_url")
+        .select("field_request_id, kind, happened_at, is_auto, distance_m, within_radius, selfie_url, photo_url")
         .in("field_request_id", requestIds)
     : { data: [] };
 
@@ -70,6 +70,7 @@ export default async function FieldPage({
         .map((c) => ({
           kind: c.kind,
           happened_at: c.happened_at,
+          is_auto: c.is_auto,
           distance_m: c.distance_m,
           within_radius: c.within_radius,
           selfie_url: c.selfie_url,
@@ -120,7 +121,7 @@ export default async function FieldPage({
       requestRows.length
         ? supabase
             .from("attendance_checkins")
-            .select("field_request_id, kind, happened_at, distance_m, within_radius, selfie_url, photo_url")
+            .select("field_request_id, kind, happened_at, is_auto, distance_m, within_radius, selfie_url, photo_url")
             .in(
               "field_request_id",
               requestRows.map((r) => r.id)
@@ -153,6 +154,7 @@ export default async function FieldPage({
           checkinsForRow.map(async (c) => ({
             kind: c.kind,
             happened_at: c.happened_at,
+            is_auto: c.is_auto,
             distance_m: c.distance_m,
             within_radius: c.within_radius,
             selfie_url: await getSignedCheckinPhotoUrl(c.selfie_url),

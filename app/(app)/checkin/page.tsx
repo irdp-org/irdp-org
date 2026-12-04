@@ -136,11 +136,16 @@ export default async function CheckinPage() {
     checkedOutAt: checkinByEventId.get(e.id)?.checked_out_at ?? null,
   }));
 
-  const { count: todayWorkLogCount } = await supabase
+  const { data: todayLogs } = await supabase
     .from("work_logs")
-    .select("id", { count: "exact", head: true })
+    .select("id, start_time, end_time, created_at")
     .eq("employee_id", employee.id)
-    .eq("work_date", today);
+    .eq("work_date", today)
+    .order("created_at", { ascending: false });
+  const todayWorkLogCount = todayLogs?.length ?? 0;
+  // Most recent of today's entries that was started but not finished — that's
+  // the one the "เช็คเอ้าท์" button closes.
+  const openLog = (todayLogs ?? []).find((l) => l.start_time && !l.end_time) ?? null;
 
   const dateDisplay = thaiDateDisplay(today);
   const timeDisplay = nowBangkokTime();
@@ -157,7 +162,10 @@ export default async function CheckinPage() {
           <p className="mt-1 text-sm text-muted-foreground">{dateDisplay}</p>
         </div>
 
-        <QuickWorkCheckin todayEntryCount={todayWorkLogCount ?? 0} />
+        <QuickWorkCheckin
+          todayEntryCount={todayWorkLogCount}
+          openLog={openLog ? { id: openLog.id, startTime: openLog.start_time!.slice(0, 5) } : null}
+        />
 
         <ActivityCheckinList activities={upcomingActivities} canViewRoster={canEdit(employee.role)} />
 

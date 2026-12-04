@@ -1,13 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { formatInTimeZone } from "date-fns-tz";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee } from "@/lib/auth";
 import { canEdit } from "@/lib/rbac";
 import { haversineDistanceMeters } from "@/lib/geo";
-import type { TrainingHistoryEntry } from "@/lib/database.types";
+import { writeActivityCheckoutRecords } from "@/lib/activity-checkout";
 
 export type ActivityCheckinMode = "online" | "onsite";
 
@@ -158,37 +157,12 @@ export async function checkOutActivity(calendarEventId: string) {
     return { error: existing ? "คุณเช็คเอ้าท์ไปแล้ว" : "คุณยังไม่ได้เช็คอินกิจกรรมนี้" };
   }
 
-  // checked_in_at/now are UTC instants — slicing the raw ISO string would
-  // store the UTC wall-clock time (e.g. a 08:50 Bangkok check-in shows up
-  // as 01:50), 7 hours off. Convert to Bangkok local time first.
-  const TZ = "Asia/Bangkok";
-  const workDate = formatInTimeZone(checkin.checked_in_at, TZ, "yyyy-MM-dd");
-  const startTime = formatInTimeZone(checkin.checked_in_at, TZ, "HH:mm");
-  const endTime = formatInTimeZone(now, TZ, "HH:mm");
-  await supabase.from("work_logs").insert({
-    employee_id: employee.id,
-    work_date: workDate,
-    start_time: startTime,
-    end_time: endTime,
-    tasks: `เข้าร่วมกิจกรรม: ${event.title}${checkin.location ? ` (${checkin.location})` : ""}`,
+  await writeActivityCheckoutRecords(supabase, {
+    employeeId: employee.id,
+    event,
+    checkin,
+    checkedOutAt: now,
   });
-
-  if (event.is_training) {
-    const entry: TrainingHistoryEntry = {
-      name: event.title,
-      organizer: event.organizer ?? "IRDP",
-      instructor: event.instructor ?? undefined,
-      year: String(new Date(event.start_at).getFullYear() + 543),
-      note: checkin.location ? `เช็คอิน-เช็คเอ้าท์ที่ ${checkin.location}` : undefined,
-    };
-    const { data: emp } = await supabase.from("employees").select("training_history").eq("id", employee.id).single();
-    const current = (emp?.training_history ?? []) as TrainingHistoryEntry[];
-    const { error: thError } = await supabase
-      .from("employees")
-      .update({ training_history: [...current, entry] })
-      .eq("id", employee.id);
-    if (thError) console.error("[activity-checkin] training_history update failed", thError);
-  }
 
   revalidatePath("/checkin");
   revalidatePath("/worklog");

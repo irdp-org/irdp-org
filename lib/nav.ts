@@ -20,6 +20,8 @@ import {
   Hash,
   BadgeCheck,
   FileSignature,
+  ListTodo,
+  Lightbulb,
   type LucideIcon,
 } from "lucide-react";
 import type { RoleT } from "@/lib/database.types";
@@ -50,6 +52,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/announcements", label: "ข่าวสาร", icon: Megaphone, group: "ทั่วไป" },
   { href: "/directory", label: "สมุดรายชื่อ", icon: BookUser, group: "ทั่วไป" },
   { href: "/org", label: "ข้อมูลองค์กร", icon: Building2, group: "ทั่วไป" },
+  { href: "/knowledge", label: "คลังความรู้", icon: Lightbulb, group: "ทั่วไป" },
 
   // เวลาและการลา
   { href: "/worklog", label: "บันทึกเวลาทำงาน", icon: Clock, group: "เวลาและการลา" },
@@ -59,6 +62,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/calendar", label: "ปฏิทิน", icon: CalendarRange, group: "เวลาและการลา" },
 
   // งานและการจอง
+  { href: "/tasks", label: "งาน / แจ้งซ่อม IT", icon: ListTodo, group: "งานและการจอง" },
   { href: "/booking", label: "จอง", icon: CalendarPlus, group: "งานและการจอง" },
   { href: "/travel-expense", label: "เบิกค่าเดินทาง", icon: Receipt, group: "งานและการจอง" },
   { href: "/assets", label: "ทรัพย์สิน", icon: Package, group: "งานและการจอง" },

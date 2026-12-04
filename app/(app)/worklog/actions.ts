@@ -130,6 +130,9 @@ export async function updateWorkLog(id: string, formData: FormData) {
       work_date: parsed.workDate,
       start_time: parsed.startTime,
       end_time: parsed.endTime,
+      // A person saving the form has confirmed the time themselves, so it's
+      // no longer a system-filled (auto check-out) value.
+      end_auto: false,
       tasks: parsed.tasks,
       project_id: projectId,
       ...attachment,
@@ -139,6 +142,43 @@ export async function updateWorkLog(id: string, formData: FormData) {
 
   revalidatePath("/worklog");
   return { ok: true };
+}
+
+/**
+ * "เช็คเอ้าท์" for today's quick check-in (/checkin): stamps the actual
+ * current Bangkok time as end_time — after 17:00 too, that's real overtime
+ * worked. Only today's own open entry; anything left open is closed at 17:00
+ * by the nightly auto check-out cron instead.
+ */
+export async function checkOutWorkLog(id: string) {
+  const employee = await getCurrentEmployee();
+  if (!employee) return { error: "unauthorized" };
+
+  const { bkkDateKey, bkkTimeHHMM } = await import("@/lib/format-th");
+  const now = new Date();
+  const supabase = await createClient();
+  const { data: log } = await supabase
+    .from("work_logs")
+    .select("id, employee_id, work_date, start_time, end_time")
+    .eq("id", id)
+    .maybeSingle();
+  if (!log || log.employee_id !== employee.id) return { error: "ไม่พบรายการ" };
+  if (log.end_time) return { error: "เช็คเอ้าท์ไปแล้ว" };
+  if (log.work_date !== bkkDateKey(now)) return { error: "เช็คเอ้าท์ได้เฉพาะรายการของวันนี้" };
+
+  const endTime = bkkTimeHHMM(now);
+  if (log.start_time && endTime <= log.start_time.slice(0, 5)) return { error: "เวลาเช็คเอ้าท์ต้องหลังเวลาเช็คอิน" };
+
+  const { error } = await supabase
+    .from("work_logs")
+    .update({ end_time: endTime, end_auto: false })
+    .eq("id", id)
+    .is("end_time", null);
+  if (error) return { error: error.message };
+
+  revalidatePath("/checkin");
+  revalidatePath("/worklog");
+  return { ok: true, endTime };
 }
 
 export async function deleteWorkLog(id: string) {
