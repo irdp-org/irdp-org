@@ -115,13 +115,18 @@ export async function createDocumentNumber(formData: FormData) {
     p_category_id: categoryId,
   });
   if (seqErr || seq == null) return { error: seqErr?.message ?? "ออกเลขไม่สำเร็จ" };
+  // The number string carries the Gregorian (ค.ศ.) year — e.g. IRDP2026/04.1/0018
+  // — to match every other register and the imported history. The running
+  // sequence is still counted per Buddhist year (year_be column), which only
+  // changes on 1 Jan either way.
+  const yearCe = yearBe - 543;
   // เล่มภายนอก uses "IRDP{year}/{code}/{seq}" (matches the imported rows
   // already in that book) — every other register keeps "{year}/{code}/{seq}".
   const docNo = categoryCode
     ? isExternalBook
-      ? `IRDP${yearBe}/${categoryCode}/${String(seq).padStart(4, "0")}`
-      : `${yearBe}/${categoryCode}/${String(seq).padStart(4, "0")}`
-    : `${yearBe}/${deptName}/${String(seq).padStart(3, "0")}`;
+      ? `IRDP${yearCe}/${categoryCode}/${String(seq).padStart(4, "0")}`
+      : `${yearCe}/${categoryCode}/${String(seq).padStart(4, "0")}`
+    : `${yearCe}/${deptName}/${String(seq).padStart(3, "0")}`;
 
   let attachmentDriveId: string | null = null;
   let attachmentUrl: string | null = null;
