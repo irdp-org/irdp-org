@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
-import { formatThaiDate, formatThaiDateTime, bkkDateKey } from "@/lib/format-th";
+import { formatThaiDate, formatThaiDateTime, bkkDateKey, bkkTimeHHMM } from "@/lib/format-th";
 import { Check, Undo2, X, Ban, Pencil, ThumbsUp, AlertTriangle, Trash2, Trash } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -576,7 +576,18 @@ export function ApprovalList({
         <LeaveRequestSheet
           open={!!editing}
           onOpenChange={(open) => !open && setEditing(null)}
-          existing={{ id: editing.id, leave_code: editing.leave_code, reason: editing.reason }}
+          existing={{
+            id: editing.id,
+            leave_code: editing.leave_code,
+            reason: editing.reason,
+            startDate: bkkDateKey(editing.start_at),
+            endDate: bkkDateKey(editing.end_at),
+            startTime: bkkTimeHHMM(editing.start_at),
+            endTime: bkkTimeHHMM(editing.end_at),
+            // HR fixing someone else's request: one "save" button, status untouched.
+            status: "submitted",
+            certUrl: editing.cert_url,
+          }}
         />
       )}
     </ul>

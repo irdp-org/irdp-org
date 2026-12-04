@@ -94,6 +94,27 @@ export async function previewLeaveHours(input: LeaveRequestInput) {
   return { hours, balance: balance ?? null };
 }
 
+/** Upload (or replace) the attached certificate for a leave request. Returns
+ * the storage path, or null if the upload failed. service_role — storage.buckets
+ * has RLS enabled with zero policies (external misconfiguration, not fixable
+ * via SQL editor/dashboard), which blocks the Storage API's own internal
+ * bucket-metadata read for any non-service-role request regardless of the
+ * objects policy. Same fix as profile avatar uploads and
+ * admin/employees/actions.ts. */
+async function uploadLeaveCert(employeeId: string, requestId: string, file: File): Promise<string | null> {
+  const ext = file.name.split(".").pop() || "jpg";
+  const path = `${employeeId}/${requestId}.${ext}`;
+  const admin = createAdminClient();
+  const { error } = await admin.storage.from("leave-certs").upload(path, file, {
+    // iOS Safari can report an empty/unreliable file.type for some photo
+    // picker selections — fall back to extension-based guessing so the
+    // upload doesn't get rejected by the bucket's allowed_mime_types.
+    contentType: file.type || guessContentType(ext),
+    upsert: true,
+  });
+  return error ? null : path;
+}
+
 export async function createLeaveRequest(formData: FormData) {
   const employee = await getCurrentEmployee();
   if (!employee) return { error: "unauthorized" };
@@ -144,24 +165,8 @@ export async function createLeaveRequest(formData: FormData) {
 
   const file = formData.get("certFile");
   if (file instanceof File && file.size > 0) {
-    const ext = file.name.split(".").pop() || "jpg";
-    const path = `${employee.id}/${row.id}.${ext}`;
-    // service_role — storage.buckets has RLS enabled with zero policies
-    // (external misconfiguration, not fixable via SQL editor/dashboard),
-    // which blocks the Storage API's own internal bucket-metadata read for
-    // any non-service-role request regardless of the objects policy. Same
-    // fix as profile avatar uploads and admin/employees/actions.ts.
-    const admin = createAdminClient();
-    const { error: uploadError } = await admin.storage.from("leave-certs").upload(path, file, {
-      // iOS Safari can report an empty/unreliable file.type for some photo
-      // picker selections — fall back to extension-based guessing so the
-      // upload doesn't get rejected by the bucket's allowed_mime_types.
-      contentType: file.type || guessContentType(ext),
-      upsert: true,
-    });
-    if (!uploadError) {
-      await supabase.from("leave_requests").update({ cert_url: path }).eq("id", row.id);
-    }
+    const path = await uploadLeaveCert(employee.id, row.id, file);
+    if (path) await supabase.from("leave_requests").update({ cert_url: path }).eq("id", row.id);
   }
 
   if (submit && !autoApprove) {
@@ -192,14 +197,43 @@ export async function updateLeaveRequest(id: string, formData: FormData) {
   const parsed = leaveRequestSchema.safeParse(raw);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "ข้อมูลไม่ถูกต้อง" };
 
+  const supabase = await createClient();
+  const { data: current } = await supabase
+    .from("leave_requests")
+    .select("id, employee_id, status, start_at, cert_url")
+    .eq("id", id)
+    .maybeSingle();
+  if (!current) return { error: "ไม่พบคำขอลา" };
+
+  // Owners can change their own request until it is decided: draft / returned /
+  // submitted. Once approved it is locked (the DB trigger enforces this too —
+  // only an admin can still edit it).
+  const isOwner = current.employee_id === employee.id;
+  if (isOwner && !["draft", "returned", "submitted"].includes(current.status)) {
+    return {
+      error:
+        current.status === "approved"
+          ? "คำขอนี้อนุมัติแล้ว แก้ไขไม่ได้ (หากต้องการเปลี่ยน ให้ติดต่อหัวหน้าฝ่ายหรือ HR)"
+          : "คำขอนี้ปิดแล้ว แก้ไขไม่ได้",
+    };
+  }
+
+  // A past start date is only a problem if the person is *moving* it there;
+  // leaving an unchanged date (e.g. fixing the reason on a request that
+  // starts today, or a returned one) must stay possible.
   const today2 = bkkDateKey(new Date());
-  if (parsed.data.startDate < today2 && employee.role !== "hr" && employee.role !== "admin") {
+  const startUnchanged = parsed.data.startDate === bkkDateKey(current.start_at);
+  if (parsed.data.startDate < today2 && !startUnchanged && employee.role !== "hr" && employee.role !== "admin") {
     return { error: "ไม่สามารถยื่นลาย้อนหลังได้ กรุณาเลือกวันที่ตั้งแต่วันนี้เป็นต้นไป" };
   }
 
-  const submit = formData.get("submit") === "true";
-  const autoApprove = submit && needsNoApproval(employee);
-  const supabase = await createClient();
+  // Editing an already-submitted request keeps it submitted (still waiting for
+  // the head) — it must not silently fall back to draft or skip approval.
+  // Someone else editing (HR fixing dates/times) never changes the status.
+  const wasSubmitted = isOwner && current.status === "submitted";
+  const keepStatus = wasSubmitted || !isOwner;
+  const submit = keepStatus || formData.get("submit") === "true";
+  const autoApprove = isOwner && submit && !keepStatus && needsNoApproval(employee);
   const hours = await computeLeaveHours(supabase, parsed.data);
   const { startAt, endAt } = leaveDateRangeToTimestamps(
     parsed.data.startDate,
@@ -208,13 +242,21 @@ export async function updateLeaveRequest(id: string, formData: FormData) {
     parsed.data.endTime
   );
 
-  // RLS (leave_update) only allows this while status is draft/returned — the
-  // DB rejects it otherwise, so no extra status check needed here. The
-  // autoApprove branch goes straight to "approved", which enforce_request_rules()
-  // only permits from role dept_head/admin/exec — สุประภาดา is a plain
-  // "employee", so that update has to go through the admin client (service
-  // role has no current_role_t(), which the trigger treats as unrestricted)
-  // rather than her own session.
+  // Attachment: replace with a new file, or remove the old one.
+  let certUrl: string | null | undefined; // undefined = leave as is
+  const file = formData.get("certFile");
+  if (file instanceof File && file.size > 0) {
+    certUrl = await uploadLeaveCert(current.employee_id, id, file);
+    if (!certUrl) return { error: "อัปโหลดไฟล์แนบไม่สำเร็จ กรุณาลองใหม่" };
+  } else if (formData.get("removeCert") === "true") {
+    certUrl = null;
+  }
+
+  // The autoApprove branch goes straight to "approved", which
+  // enforce_request_rules() only permits from role dept_head/admin/exec —
+  // สุประภาดา is a plain "employee", so that update has to go through the admin
+  // client (service role has no current_role_t(), which the trigger treats as
+  // unrestricted) rather than her own session.
   const client = autoApprove ? createAdminClient() : supabase;
   const { error } = await client
     .from("leave_requests")
@@ -224,12 +266,22 @@ export async function updateLeaveRequest(id: string, formData: FormData) {
       end_at: endAt,
       hours,
       reason: parsed.data.reason ?? null,
-      status: autoApprove ? "approved" : submit ? "submitted" : "draft",
-      decided_at: autoApprove ? new Date().toISOString() : null,
+      ...(certUrl !== undefined ? { cert_url: certUrl } : {}),
+      ...(keepStatus
+        ? {}
+        : {
+            status: autoApprove ? ("approved" as const) : submit ? ("submitted" as const) : ("draft" as const),
+            decided_at: autoApprove ? new Date().toISOString() : null,
+          }),
     })
     .eq("id", id);
 
   if (error) return { error: error.message };
+
+  // Drop the replaced/removed file from storage (best effort).
+  if (certUrl !== undefined && current.cert_url && current.cert_url !== certUrl) {
+    await createAdminClient().storage.from("leave-certs").remove([current.cert_url]);
+  }
 
   if (autoApprove) {
     const { runPostApprovalSideEffects } = await import("./approval-actions");
@@ -241,11 +293,11 @@ export async function updateLeaveRequest(id: string, formData: FormData) {
       start_at: startAt,
       end_at: endAt,
     });
-  } else if (submit) {
+  } else if (submit && isOwner) {
     await notifySubmission(
       employee,
-      "มีคำขอลาแก้ไขแล้วรออนุมัติ",
-      `${employee.full_name} ยื่นขอ${LEAVE_LABELS_TH[parsed.data.leaveCode]} ${hours} ชม. อีกครั้ง`,
+      wasSubmitted ? "คำขอลามีการแก้ไข (ยังรออนุมัติ)" : "มีคำขอลาแก้ไขแล้วรออนุมัติ",
+      `${employee.full_name} ${wasSubmitted ? "แก้ไข" : "ยื่นขอ"}${LEAVE_LABELS_TH[parsed.data.leaveCode]} ${hours} ชม.${wasSubmitted ? " กรุณาตรวจสอบรายละเอียดอีกครั้ง" : " อีกครั้ง"}`,
       "/leave?tab=approvals"
     );
   }

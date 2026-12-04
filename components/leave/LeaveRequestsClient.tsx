@@ -4,7 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Pencil, X, ChevronRight, FileText } from "lucide-react";
 import { format } from "date-fns";
-import { formatThaiDate, bkkYearMonth, bkkDateKey } from "@/lib/format-th";
+import { formatThaiDate, bkkYearMonth, bkkDateKey, bkkTimeHHMM } from "@/lib/format-th";
 import { splitAttachment } from "@/lib/attachment-link";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -84,6 +84,9 @@ export function LeaveRequestsClient({
   const router = useRouter();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<OwnLeaveRequest | null>(null);
+  // Remount the sheet on every open so its form starts from the right request
+  // (react-hook-form only reads defaultValues once, at mount).
+  const [sheetKey, setSheetKey] = useState(0);
   const [detailItem, setDetailItem] = useState<OwnLeaveRequest | null>(null);
   const [filterType, setFilterType] = useState<string>("all");
   const [filterStatus, setFilterStatus] = useState<string>("all");
@@ -150,6 +153,7 @@ export function LeaveRequestsClient({
         className="self-start"
         onClick={() => {
           setEditing(null);
+          setSheetKey((k) => k + 1);
           setSheetOpen(true);
         }}
       >
@@ -296,7 +300,9 @@ export function LeaveRequestsClient({
               key: "actions",
               label: "จัดการ",
               render: (r) => {
-                const editable = r.status === "draft" || r.status === "returned";
+                // Editable until a decision is made — draft, returned, or still waiting
+                // for approval. Approved (or rejected/cancelled) is locked.
+                const editable = r.status === "draft" || r.status === "returned" || r.status === "submitted";
                 const cancellable = r.status !== "approved" && r.status !== "cancelled" && r.status !== "rejected";
                 return (
                   <div className="flex items-center gap-1">
@@ -306,7 +312,7 @@ export function LeaveRequestsClient({
                         variant="ghost"
                         size="sm"
                         className="gap-1 text-xs"
-                        onClick={() => { setEditing(r); setSheetOpen(true); }}
+                        onClick={() => { setEditing(r); setSheetKey((k) => k + 1); setSheetOpen(true); }}
                       >
                         <Pencil className="h-3.5 w-3.5" /> แก้ไข
                       </Button>
@@ -429,15 +435,22 @@ export function LeaveRequestsClient({
       </Dialog>
 
       <LeaveRequestSheet
+        key={sheetKey}
         open={sheetOpen}
         onOpenChange={setSheetOpen}
         existing={
-          editing
+          editing && (editing.status === "draft" || editing.status === "returned" || editing.status === "submitted")
             ? {
                 id: editing.id,
                 leave_code: editing.leave_code,
                 reason: editing.reason,
                 returnNote: editing.status === "returned" ? editing.returnNote : null,
+                startDate: bkkDateKey(editing.start_at),
+                endDate: bkkDateKey(editing.end_at),
+                startTime: bkkTimeHHMM(editing.start_at),
+                endTime: bkkTimeHHMM(editing.end_at),
+                status: editing.status,
+                certUrl: editing.cert_url ?? null,
               }
             : null
         }

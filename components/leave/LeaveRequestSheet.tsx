@@ -36,6 +36,15 @@ type ExistingRequest = {
   leave_code: LeaveRequestInput["leaveCode"];
   reason: string | null;
   returnNote?: string | null;
+  /** Bangkok-local yyyy-MM-dd / HH:mm of the saved request, to prefill the form. */
+  startDate: string;
+  endDate: string;
+  startTime: string;
+  endTime: string;
+  /** "submitted" = already sent for approval: edits keep it submitted. */
+  status: "draft" | "submitted" | "returned";
+  /** Signed link to the current attachment, if any. */
+  certUrl?: string | null;
 };
 
 export function LeaveRequestSheet({
@@ -52,15 +61,16 @@ export function LeaveRequestSheet({
   const [isPending, startTransition] = useTransition();
   const [preview, setPreview] = useState<{ hours: number; available?: number } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [removeCert, setRemoveCert] = useState(false);
 
   const form = useForm<LeaveRequestInput>({
     resolver: zodResolver(leaveRequestSchema),
     defaultValues: {
       leaveCode: existing?.leave_code ?? "vacation",
-      startDate: "",
-      endDate: "",
-      startTime: WORK_START,
-      endTime: WORK_END,
+      startDate: existing?.startDate ?? "",
+      endDate: existing?.endDate ?? "",
+      startTime: existing?.startTime ?? WORK_START,
+      endTime: existing?.endTime ?? WORK_END,
       reason: existing?.reason ?? "",
     },
   });
@@ -93,6 +103,11 @@ export function LeaveRequestSheet({
     return () => clearTimeout(handle);
   }, [leaveCode, startDate, endDate, startTime, endTime]);
 
+  // A saved request that already starts in the past can still be edited (the
+  // server only rejects *moving* the start into the past).
+  const todayKey = bkkDateKey(new Date());
+  const minDate = existing && existing.startDate < todayKey ? existing.startDate : todayKey;
+
   const showCertHint =
     leaveCode === "sick" &&
     startDate &&
@@ -110,6 +125,7 @@ export function LeaveRequestSheet({
       formData.set("endTime", values.endTime);
       formData.set("reason", values.reason ?? "");
       formData.set("submit", String(submit));
+      if (removeCert) formData.set("removeCert", "true");
       const file = fileInputRef.current?.files?.[0];
       if (file) {
         // Matches leave-certs' bucket file_size_limit (10MB, 0002_storage.sql).
@@ -141,6 +157,9 @@ export function LeaveRequestSheet({
       <SheetContent side="bottom" className="max-h-[90vh] overflow-y-auto rounded-t-2xl">
         <SheetHeader>
           <SheetTitle>{existing ? "แก้ไขคำขอลา" : "ยื่นคำขอลา"}</SheetTitle>
+          {existing?.status === "submitted" && (
+            <p className="text-xs text-muted-foreground">คำขอนี้ส่งให้หัวหน้าแล้วและยังไม่อนุมัติ แก้ไขได้จนกว่าจะอนุมัติ</p>
+          )}
         </SheetHeader>
 
         <div className="flex flex-col gap-4 px-4 pb-4">
@@ -171,11 +190,11 @@ export function LeaveRequestSheet({
           <div className="grid grid-cols-2 gap-3">
             <div className="flex flex-col gap-1.5">
               <Label>วันที่เริ่ม</Label>
-              <Input type="date" min={bkkDateKey(new Date())} {...form.register("startDate")} />
+              <Input type="date" min={minDate} {...form.register("startDate")} />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label>วันที่สิ้นสุด</Label>
-              <Input type="date" min={startDate || bkkDateKey(new Date())} {...form.register("endDate")} />
+              <Input type="date" min={startDate || minDate} {...form.register("endDate")} />
             </div>
           </div>
           {form.formState.errors.endDate && (
@@ -243,6 +262,17 @@ export function LeaveRequestSheet({
 
           <div className="flex flex-col gap-1.5">
             <Label>แนบไฟล์ (ใบรับรองแพทย์ ฯลฯ)</Label>
+            {existing?.certUrl && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                <a href={existing.certUrl} target="_blank" rel="noreferrer" className={removeCert ? "text-muted-foreground line-through" : "text-primary hover:underline"}>
+                  เปิดไฟล์ที่แนบไว้
+                </a>
+                <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <input type="checkbox" checked={removeCert} onChange={(e) => setRemoveCert(e.target.checked)} /> ลบไฟล์เดิม
+                </label>
+              </div>
+            )}
+            {existing?.certUrl && <p className="text-xs text-muted-foreground">เลือกไฟล์ใหม่ด้านล่างเพื่อแทนที่ไฟล์เดิม</p>}
             <input
               ref={fileInputRef}
               type="file"
@@ -261,18 +291,26 @@ export function LeaveRequestSheet({
         </div>
 
         <SheetFooter className="flex-row gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={isPending}
-            className="flex-1"
-            onClick={() => submitForm(false)}
-          >
-            บันทึกฉบับร่าง
-          </Button>
-          <Button type="button" disabled={isPending} className="flex-1" onClick={() => submitForm(true)}>
-            ยื่นขอ
-          </Button>
+          {existing?.status === "submitted" ? (
+            <Button type="button" disabled={isPending} className="flex-1" onClick={() => submitForm(true)}>
+              {isPending ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}
+            </Button>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isPending}
+                className="flex-1"
+                onClick={() => submitForm(false)}
+              >
+                บันทึกฉบับร่าง
+              </Button>
+              <Button type="button" disabled={isPending} className="flex-1" onClick={() => submitForm(true)}>
+                {existing?.status === "returned" ? "ยื่นขออีกครั้ง" : "ยื่นขอ"}
+              </Button>
+            </>
+          )}
         </SheetFooter>
       </SheetContent>
     </Sheet>
