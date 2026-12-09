@@ -3,7 +3,7 @@ import { getCurrentEmployee } from "@/lib/auth";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { EmptyState } from "@/components/shell/EmptyState";
 import { Package } from "lucide-react";
-import { StockClient, type StockItemRow, type StockTxRow } from "@/components/stock/StockClient";
+import { StockClient, type StockItemRow, type StockTxRow, type RequisitionRow } from "@/components/stock/StockClient";
 
 export const dynamic = "force-dynamic";
 
@@ -34,13 +34,18 @@ export default async function StockPage() {
   // RLS (fn_can_use_stock) scopes these the same way — the check above is
   // just so the empty state reads correctly rather than looking like "no
   // items yet" for someone who simply isn't allowed on this page.
-  const [{ data: items }, { data: txRows }] = await Promise.all([
+  const [{ data: items }, { data: txRows }, { data: reqRows }] = await Promise.all([
     supabase.from("stock_items").select("id, name, unit, quantity_on_hand, category, spec, supplier, created_at").order("name"),
     supabase
       .from("stock_transactions")
-      .select("id, item_id, employee_id, delta, remaining_after, note, kind, total_price, vendor, purchase_date, project, unit_price, ref_doc_no, accounting_ref, job_code, recipient_id, attachment_url, attachment_name, created_at")
+      .select("id, item_id, employee_id, delta, remaining_after, note, kind, total_price, vendor, purchase_date, project, unit_price, ref_doc_no, accounting_ref, job_code, recipient_id, attachment_url, attachment_name, requisition_id, created_at")
       .order("created_at", { ascending: false })
       .limit(2000),
+    supabase
+      .from("stock_requisitions")
+      .select("id, doc_no, requisition_date, requester_id, job_code, project, created_at")
+      .order("created_at", { ascending: false })
+      .limit(100),
   ]);
 
   // Everyone (active or not) for names in the history; active ones for the
@@ -49,6 +54,18 @@ export default async function StockPage() {
   const nameById = new Map((people ?? []).map((p) => [p.id, p.full_name]));
   const employeeOptions = (people ?? []).filter((p) => p.status === "active").map((p) => ({ id: p.id, full_name: p.full_name }));
 
+  const docNoById = new Map((reqRows ?? []).map((r) => [r.id, r.doc_no]));
+  const lineCount = new Map<string, number>();
+  for (const t of txRows ?? []) if (t.requisition_id) lineCount.set(t.requisition_id, (lineCount.get(t.requisition_id) ?? 0) + 1);
+  const requisitions: RequisitionRow[] = (reqRows ?? []).map((r) => ({
+    id: r.id,
+    doc_no: r.doc_no,
+    requisition_date: r.requisition_date,
+    requester_name: nameById.get(r.requester_id) ?? "—",
+    job: [r.job_code, r.project].filter(Boolean).join(" · "),
+    lines: lineCount.get(r.id) ?? 0,
+  }));
+
   const txByItem = new Map<string, StockTxRow[]>();
   for (const t of txRows ?? []) {
     const list = txByItem.get(t.item_id) ?? [];
@@ -56,6 +73,7 @@ export default async function StockPage() {
       ...t,
       employee_name: nameById.get(t.employee_id) ?? "—",
       recipient_name: t.recipient_id ? nameById.get(t.recipient_id) ?? null : null,
+      requisition_doc_no: t.requisition_id ? docNoById.get(t.requisition_id) ?? null : null,
     });
     txByItem.set(t.item_id, list);
   }
@@ -74,6 +92,7 @@ export default async function StockPage() {
           currentEmployeeId={employee.id}
           currentEmployeeName={employee.full_name}
           employees={employeeOptions}
+          requisitions={requisitions}
           canDelete={employee.role === "admin"}
         />
       </div>

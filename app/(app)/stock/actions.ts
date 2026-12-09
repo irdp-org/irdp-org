@@ -6,12 +6,15 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee, type Employee } from "@/lib/auth";
 import { bkkDateKey } from "@/lib/format-th";
 import type { Database } from "@/lib/database.types";
+import { fifoCost, type FifoTx } from "@/lib/stock-fifo";
 
 // Stock Card fields follow the old "รายงานทะเบียนคุมวัสดุ (Stock Card)" form
 // (0069_stock_card.sql). Price is always PER UNIT including VAT ("ราคารวม VAT"
 // on the form); the line total is unit price × quantity, computed by
-// fn_adjust_stock. Withdrawals/returns are valued at the item's latest
-// purchase unit price, the same way the paper card does it.
+// fn_adjust_stock. Lots are bought at different prices (a small order costs
+// more per piece), so withdrawals are valued FIFO — the oldest pieces, at
+// what they actually cost (lib/stock-fifo.ts). Every withdrawal goes on a
+// ใบเบิกวัสดุย่อย (0070_stock_requisitions.sql).
 
 const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024; // Vercel request body cap (~4.5MB)
 const STOCK_DEPT_NAMES = ["ฝึกอบรม", "วิจัยและพัฒนา", "ธุรการ"];
@@ -53,19 +56,14 @@ async function uploadAttachment(fd: FormData, itemName: string): Promise<{ url: 
   return { url: up.webViewLink, driveId: up.id, name: file.name };
 }
 
-/** Latest purchase price per unit — used to value withdrawals/returns. */
-async function latestUnitPrice(itemId: string): Promise<number | null> {
+/** Full movement history of one item, for FIFO costing. */
+async function itemHistory(itemId: string): Promise<FifoTx[]> {
   const supabase = await createClient();
   const { data } = await supabase
     .from("stock_transactions")
-    .select("unit_price")
-    .eq("item_id", itemId)
-    .eq("kind", "purchase")
-    .not("unit_price", "is", null)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  return data?.unit_price ?? null;
+    .select("kind, delta, unit_price, purchase_date, created_at")
+    .eq("item_id", itemId);
+  return (data ?? []) as FifoTx[];
 }
 
 /** Shared "นำเข้า" (purchase) write for a new item's first lot and later lots. */
@@ -169,21 +167,27 @@ export async function purchaseStock(itemId: string, fd: FormData) {
   return res;
 }
 
-/** ตัดสต๊อค (เบิก) / คืนสต๊อค — ผู้รับ, รหัส JOB, ชื่อ JOB */
-async function moveStock(itemId: string, fd: FormData, kind: "deduct" | "return") {
+/** คืนสต๊อค — pieces coming back are valued at what the most recent
+ * withdrawal of this item cost per piece (that's where they came from). */
+export async function returnStock(itemId: string, fd: FormData) {
   const employee = await getCurrentEmployee();
   if (!employee) return { error: "unauthorized" };
   const qty = num(fd, "qty");
   if (qty === null || !Number.isFinite(qty) || qty <= 0 || !Number.isInteger(qty)) return { error: "กรุณากรอกจำนวนเป็นจำนวนเต็มมากกว่า 0" };
 
-  const unitPrice = await latestUnitPrice(itemId);
+  const history = await itemHistory(itemId);
+  const lastOut = [...history]
+    .filter((t) => t.kind === "deduct" && t.unit_price != null)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  const unitPrice = lastOut?.unit_price ?? fifoCost(history, 1).unit;
+
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("fn_adjust_stock", {
     p_item_id: itemId,
-    p_delta: kind === "deduct" ? -qty : qty,
+    p_delta: qty,
     p_employee_id: employee.id,
     p_note: str(fd, "note"),
-    p_kind: kind,
+    p_kind: "return",
     p_project: str(fd, "project"),
     p_job_code: str(fd, "jobCode"),
     p_recipient_id: str(fd, "recipientId") ?? employee.id,
@@ -194,12 +198,46 @@ async function moveStock(itemId: string, fd: FormData, kind: "deduct" | "return"
   return { ok: true as const, remaining: data as number };
 }
 
-export async function deductStock(itemId: string, fd: FormData) {
-  return moveStock(itemId, fd, "deduct");
-}
+/** ใบเบิกวัสดุย่อย — one slip, one or more items. Each line is valued FIFO
+ * and the whole slip is saved (and stock deducted) in one database
+ * transaction: if any item is short, nothing is deducted. */
+export async function createRequisition(fd: FormData) {
+  const employee = await getCurrentEmployee();
+  if (!employee) return { error: "unauthorized" };
 
-export async function returnStock(itemId: string, fd: FormData) {
-  return moveStock(itemId, fd, "return");
+  let lines: { itemId: string; qty: number; note?: string }[] = [];
+  try {
+    lines = JSON.parse(String(fd.get("lines") ?? "[]"));
+  } catch {
+    return { error: "รายการไม่ถูกต้อง" };
+  }
+  lines = lines.filter((l) => l.itemId && Number(l.qty) > 0);
+  if (lines.length === 0) return { error: "กรุณาเลือกวัสดุและจำนวนที่จะเบิกอย่างน้อย 1 รายการ" };
+  if (lines.some((l) => !Number.isInteger(Number(l.qty)))) return { error: "จำนวนเบิกต้องเป็นจำนวนเต็ม" };
+  if (new Set(lines.map((l) => l.itemId)).size !== lines.length) return { error: "มีวัสดุซ้ำกันในใบเบิก กรุณารวมเป็นบรรทัดเดียว" };
+
+  const date = str(fd, "date") ?? bkkDateKey(new Date());
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: "วันที่ไม่ถูกต้อง" };
+
+  const priced = [];
+  for (const l of lines) {
+    const { total, unit } = fifoCost(await itemHistory(l.itemId), Number(l.qty));
+    priced.push({ item_id: l.itemId, qty: Number(l.qty), unit_price: unit, total_price: unit == null ? null : total, note: l.note?.trim() || null });
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("fn_create_requisition", {
+    p_date: date,
+    p_requester_id: str(fd, "requesterId") ?? employee.id,
+    p_job_code: str(fd, "jobCode"),
+    p_project: str(fd, "project"),
+    p_note: str(fd, "note"),
+    p_lines: priced,
+  });
+  if (error) return { error: friendlyRpcError(error) };
+  const row = Array.isArray(data) ? data[0] : null;
+  revalidatePath("/stock");
+  return { ok: true as const, id: row?.id ?? null, docNo: row?.doc_no ?? null };
 }
 
 /** Add/replace the attachment or fill in the doc / accounting refs on an

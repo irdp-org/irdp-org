@@ -4,7 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { th } from "date-fns/locale";
-import { Plus, PackageMinus, PackagePlus, Undo2, History, Trash2, Download, FileText, Pencil, Paperclip, Printer } from "lucide-react";
+import { Plus, PackageMinus, PackagePlus, Undo2, History, Trash2, Download, FileText, Pencil, Paperclip, Printer, ClipboardList, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,13 +17,14 @@ import {
   createStockItem,
   updateStockItem,
   purchaseStock,
-  deductStock,
+  createRequisition,
   returnStock,
   updateStockTxDocs,
   deleteStockItem,
   deleteStockTransaction,
 } from "@/app/(app)/stock/actions";
 import type { StockTxKindT } from "@/lib/database.types";
+import { fifoCost, remainingLots, lotsValue } from "@/lib/stock-fifo";
 
 export type StockTxRow = {
   id: string;
@@ -45,8 +46,21 @@ export type StockTxRow = {
   recipient_name: string | null;
   attachment_url: string | null;
   attachment_name: string | null;
+  requisition_id: string | null;
+  requisition_doc_no: string | null;
   created_at: string;
 };
+
+export type RequisitionRow = {
+  id: string;
+  doc_no: string;
+  requisition_date: string;
+  requester_name: string;
+  job: string;
+  lines: number;
+};
+
+type ReqLine = { itemId: string; qty: string; note: string };
 
 export type StockItemRow = {
   id: string;
@@ -73,7 +87,7 @@ const KIND_BADGE: Record<StockTxKindT, string> = {
   adjust: "bg-muted text-muted-foreground",
 };
 
-type AdjustMode = "in" | "out" | "return";
+type AdjustMode = "in" | "return";
 const MAX_FILE = 4 * 1024 * 1024;
 const baht = (n: number) => n.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -116,12 +130,14 @@ export function StockClient({
   currentEmployeeId,
   currentEmployeeName,
   employees,
+  requisitions,
   canDelete = false,
 }: {
   items: StockItemRow[];
   currentEmployeeId: string;
   currentEmployeeName: string;
   employees: { id: string; full_name: string }[];
+  requisitions: RequisitionRow[];
   canDelete?: boolean;
 }) {
   const router = useRouter();
@@ -138,6 +154,10 @@ export function StockClient({
   const [qtyInput, setQtyInput] = useState("");
   const [priceInput, setPriceInput] = useState("");
   const [isPending, startTransition] = useTransition();
+  const [reqOpen, setReqOpen] = useState(false);
+  const [reqLines, setReqLines] = useState<ReqLine[]>([]);
+  const [createdSlip, setCreatedSlip] = useState<{ id: string; docNo: string } | null>(null);
+  const [showAllSlips, setShowAllSlips] = useState(false);
 
   // Job codes/names used before → suggestions when withdrawing.
   const jobSuggestions = useMemo(() => {
@@ -176,7 +196,7 @@ export function StockClient({
     if (err) return setError(err);
     const { item, mode } = adjustTarget;
     run(
-      () => (mode === "in" ? purchaseStock(item.id, fd) : mode === "out" ? deductStock(item.id, fd) : returnStock(item.id, fd)),
+      () => (mode === "in" ? purchaseStock(item.id, fd) : returnStock(item.id, fd)),
       () => setAdjustTarget(null)
     );
   }
@@ -189,6 +209,37 @@ export function StockClient({
     if (err) return setError(err);
     run(() => updateStockTxDocs(docsTarget.id, fd), () => setDocsTarget(null));
   }
+
+  function openRequisition(item?: StockItemRow) {
+    setError(null);
+    setReqLines([{ itemId: item?.id ?? "", qty: "", note: "" }]);
+    setReqOpen(true);
+  }
+
+  function handleReqSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    fd.set("lines", JSON.stringify(reqLines.map((l) => ({ itemId: l.itemId, qty: Number(l.qty), note: l.note }))));
+    setError(null);
+    startTransition(async () => {
+      const res = await createRequisition(fd);
+      if ("error" in res && res.error) {
+        setError(res.error);
+        return;
+      }
+      if ("id" in res && res.id && res.docNo) setCreatedSlip({ id: res.id, docNo: res.docNo });
+      setReqOpen(false);
+      router.refresh();
+    });
+  }
+
+  const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const reqEstimate = reqLines.map((l) => {
+    const it = itemById.get(l.itemId);
+    const q = Number(l.qty) || 0;
+    return it && q > 0 ? fifoCost(it.transactions, q) : null;
+  });
+  const reqTotal = reqEstimate.reduce((n, e) => n + (e?.total ?? 0), 0);
 
   function openAdjust(item: StockItemRow, mode: AdjustMode) {
     setError(null);
@@ -259,11 +310,22 @@ export function StockClient({
       label: "คงเหลือ",
       sortValue: (i) => i.quantity_on_hand,
       render: (i) => {
-        const p = latestPrice(i);
+        // What's left per purchase lot (lots can cost different amounts).
+        const lots = remainingLots(i.transactions);
+        const priced = lots.length > 0 && lots.some((l) => l.unit_price > 0);
         return (
           <div className="flex flex-col whitespace-nowrap">
             <span className="text-foreground">{i.quantity_on_hand.toLocaleString()} {i.unit ?? ""}</span>
-            {p != null && <span className="text-xs text-muted-foreground">≈ {baht(p * i.quantity_on_hand)} บาท</span>}
+            {priced && (
+              <>
+                <span className="text-xs text-muted-foreground">มูลค่า ≈ {baht(lotsValue(lots))} บาท</span>
+                {lots.length > 1 && (
+                  <span className="text-[11px] text-muted-foreground">
+                    {lots.map((l) => `${l.qty.toLocaleString()} × ${baht(l.unit_price)}`).join(" · ")}
+                  </span>
+                )}
+              </>
+            )}
           </div>
         );
       },
@@ -276,8 +338,8 @@ export function StockClient({
           <Button type="button" variant="outline" size="sm" className="gap-1 text-xs" onClick={() => openAdjust(i, "in")}>
             <PackagePlus className="h-3.5 w-3.5" /> นำเข้า
           </Button>
-          <Button type="button" variant="outline" size="sm" className="gap-1 text-xs" onClick={() => openAdjust(i, "out")}>
-            <PackageMinus className="h-3.5 w-3.5" /> เบิก/ตัดสต๊อค
+          <Button type="button" variant="outline" size="sm" className="gap-1 text-xs" onClick={() => openRequisition(i)}>
+            <PackageMinus className="h-3.5 w-3.5" /> เบิก (ใบเบิก)
           </Button>
           <Button type="button" variant="outline" size="sm" className="gap-1 text-xs" onClick={() => openAdjust(i, "return")}>
             <Undo2 className="h-3.5 w-3.5" /> คืน
@@ -310,7 +372,6 @@ export function StockClient({
 
   const qtyNum = Number(qtyInput) || 0;
   const priceNum = Number(priceInput) || 0;
-  const adjustPrice = adjustTarget ? latestPrice(adjustTarget.item) : null;
   const unitLabel = adjustTarget?.item.unit ?? "หน่วย";
 
   // Plain render helper (not a component) — it reads this component's state.
@@ -359,9 +420,16 @@ export function StockClient({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button type="button" onClick={() => { setError(null); setQtyInput(""); setPriceInput(""); setItemForm({ existing: null }); }}>
-          <Plus className="h-4 w-4" /> เพิ่มวัสดุใหม่
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" onClick={() => { setError(null); setQtyInput(""); setPriceInput(""); setItemForm({ existing: null }); }}>
+            <Plus className="h-4 w-4" /> เพิ่มวัสดุใหม่
+          </Button>
+          {items.length > 0 && (
+            <Button type="button" variant="outline" onClick={() => openRequisition()}>
+              <ClipboardList className="h-4 w-4" /> ทำใบเบิกวัสดุ
+            </Button>
+          )}
+        </div>
         {items.some((i) => i.transactions.length > 0) && (
           <Button type="button" variant="outline" className="gap-1" onClick={exportAllCsv}>
             <Download className="h-4 w-4" /> ดาวน์โหลดรายงาน CSV
@@ -369,10 +437,45 @@ export function StockClient({
         )}
       </div>
 
+      {createdSlip && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-success/30 bg-success/10 px-3 py-2 text-sm">
+          <span>บันทึกใบเบิกเลขที่ <span className="font-semibold">{createdSlip.docNo}</span> และตัดสต๊อคแล้ว</span>
+          <a href={`/print/stock-requisition/${createdSlip.id}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-primary">
+            <Printer className="h-4 w-4" /> พิมพ์ใบเบิก
+          </a>
+          <button type="button" onClick={() => setCreatedSlip(null)} className="ml-auto text-muted-foreground" aria-label="ปิด">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {items.length === 0 ? (
         <EmptyState icon={PackagePlus} title="ยังไม่มีรายการสต๊อค" description="กด 'เพิ่มวัสดุใหม่' เพื่อเริ่มต้น" />
       ) : (
         <SortableTable columns={columns} rows={items} rowKey={(i) => i.id} />
+      )}
+
+      {requisitions.length > 0 && (
+        <div className="flex flex-col gap-2 rounded-xl border border-border p-3">
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground"><ClipboardList className="h-4 w-4" /> ใบเบิกวัสดุล่าสุด</p>
+          <ul className="flex flex-col divide-y divide-border text-sm">
+            {(showAllSlips ? requisitions : requisitions.slice(0, 5)).map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1.5">
+                <span className="font-medium">{r.doc_no}</span>
+                <span className="text-xs text-muted-foreground">{format(new Date(`${r.requisition_date}T12:00:00`), "d MMM yyyy", { locale: th })}</span>
+                <span className="text-xs text-muted-foreground">{r.requester_name} · {r.lines} รายการ{r.job ? ` · ${r.job}` : ""}</span>
+                <a href={`/print/stock-requisition/${r.id}`} target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex items-center gap-1 text-xs text-primary">
+                  <Printer className="h-3.5 w-3.5" /> พิมพ์
+                </a>
+              </li>
+            ))}
+          </ul>
+          {requisitions.length > 5 && (
+            <button type="button" onClick={() => setShowAllSlips((v) => !v)} className="self-start text-xs text-muted-foreground hover:text-foreground">
+              {showAllSlips ? "ย่อ" : `ดูทั้งหมด (${requisitions.length})`}
+            </button>
+          )}
+        </div>
       )}
 
       {/* Create / edit item (Stock Card header) */}
@@ -431,7 +534,7 @@ export function StockClient({
             <>
               <DialogHeader>
                 <DialogTitle>
-                  {adjustTarget.mode === "in" ? "นำเข้าสต๊อค (รับ)" : adjustTarget.mode === "out" ? "เบิก / ตัดสต๊อค (จ่าย)" : "คืนสต๊อค"}: {adjustTarget.item.name}
+                  {adjustTarget.mode === "in" ? "นำเข้าสต๊อค (รับ)" : "คืนสต๊อค"}: {adjustTarget.item.name}
                 </DialogTitle>
               </DialogHeader>
               <form onSubmit={handleAdjustSubmit} className="flex flex-col gap-3">
@@ -444,16 +547,11 @@ export function StockClient({
                 ) : (
                   <>
                     <div className="flex flex-col gap-1.5">
-                      <Label>จำนวน{adjustTarget.mode === "out" ? "ที่เบิก" : "ที่คืน"} ({unitLabel})</Label>
+                      <Label>จำนวนที่คืน ({unitLabel})</Label>
                       <Input type="number" name="qty" min={1} step={1} required autoFocus value={qtyInput} onChange={(e) => setQtyInput(e.target.value)} />
                     </div>
-                    {adjustPrice != null && qtyNum > 0 && (
-                      <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-                        คิดมูลค่า {baht(adjustPrice * qtyNum)} บาท (ราคาต่อหน่วยล่าสุด {baht(adjustPrice)} บาท รวม VAT)
-                      </p>
-                    )}
                     <div className="flex flex-col gap-1.5">
-                      <Label>{adjustTarget.mode === "out" ? "รับ/จ่ายให้ (ผู้รับของ)" : "คืนโดย"}</Label>
+                      <Label>คืนโดย</Label>
                       <select name="recipientId" defaultValue={currentEmployeeId} className="h-9 rounded-md border border-input bg-background px-2 text-sm">
                         {employees.map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
                       </select>
@@ -485,6 +583,108 @@ export function StockClient({
               </form>
             </>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* ใบเบิกวัสดุย่อย: one slip, one or more items */}
+      <Dialog open={reqOpen} onOpenChange={(o) => { if (!o) { setReqOpen(false); setError(null); } }}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg" onInteractOutside={(e) => e.preventDefault()}>
+          <DialogHeader><DialogTitle>ใบเบิกวัสดุย่อย</DialogTitle></DialogHeader>
+          <form onSubmit={handleReqSubmit} className="flex flex-col gap-3">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex flex-col gap-1.5">
+                <Label>วันที่เบิก</Label>
+                <Input type="date" name="date" defaultValue={bkkDateKey(new Date())} required />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label>ผู้เบิกวัสดุ</Label>
+                <select name="requesterId" defaultValue={currentEmployeeId} className="h-9 rounded-md border border-input bg-background px-2 text-sm">
+                  {employees.map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-[8rem_1fr] gap-2">
+              <div className="flex flex-col gap-1.5">
+                <Label>รหัส JOB</Label>
+                <Input name="jobCode" list="stock-jobs" placeholder="02-69-018" />
+                <datalist id="stock-jobs">
+                  {jobSuggestions.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+                </datalist>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label>เพื่อใช้ในงาน (ชื่อ JOB / หลักสูตร)</Label>
+                <Input name="project" placeholder="เช่น BEP รุ่นที่ 8" />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <Label>รายการที่เบิก</Label>
+              {reqLines.map((l, idx) => {
+                const it = itemById.get(l.itemId);
+                const est = reqEstimate[idx];
+                const over = it && Number(l.qty) > it.quantity_on_hand;
+                return (
+                  <div key={idx} className="flex flex-col gap-1.5 rounded-lg border border-border p-2">
+                    <div className="flex gap-2">
+                      <select
+                        value={l.itemId}
+                        onChange={(e) => setReqLines((prev) => prev.map((x, i) => (i === idx ? { ...x, itemId: e.target.value } : x)))}
+                        className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm"
+                        required
+                      >
+                        <option value="">— เลือกวัสดุ —</option>
+                        {items.map((i) => (
+                          <option key={i.id} value={i.id} disabled={reqLines.some((x, j) => j !== idx && x.itemId === i.id)}>
+                            {i.name} (เหลือ {i.quantity_on_hand.toLocaleString()} {i.unit ?? ""})
+                          </option>
+                        ))}
+                      </select>
+                      <Input
+                        type="number"
+                        min={1}
+                        step={1}
+                        value={l.qty}
+                        onChange={(e) => setReqLines((prev) => prev.map((x, i) => (i === idx ? { ...x, qty: e.target.value } : x)))}
+                        placeholder="จำนวน"
+                        className="w-24"
+                        required
+                      />
+                      {reqLines.length > 1 && (
+                        <button type="button" onClick={() => setReqLines((prev) => prev.filter((_, i) => i !== idx))} className="text-muted-foreground hover:text-danger" aria-label="ลบบรรทัด">
+                          <X className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                    <Input
+                      value={l.note}
+                      onChange={(e) => setReqLines((prev) => prev.map((x, i) => (i === idx ? { ...x, note: e.target.value } : x)))}
+                      placeholder="หมายเหตุ (ไม่บังคับ)"
+                      className="h-8 text-xs"
+                    />
+                    {over ? (
+                      <p className="text-xs text-danger">คงเหลือไม่พอ (เหลือ {it!.quantity_on_hand.toLocaleString()} {it!.unit ?? ""})</p>
+                    ) : est && est.unit != null ? (
+                      <p className="text-xs text-muted-foreground">มูลค่า {baht(est.total)} บาท (เฉลี่ย {baht(est.unit)} บาท/{it?.unit ?? "หน่วย"} ตามล็อตที่ซื้อก่อน)</p>
+                    ) : null}
+                  </div>
+                );
+              })}
+              <Button type="button" variant="ghost" size="sm" className="self-start gap-1 text-xs" onClick={() => setReqLines((prev) => [...prev, { itemId: "", qty: "", note: "" }])}>
+                <Plus className="h-3.5 w-3.5" /> เพิ่มรายการ
+              </Button>
+              {reqTotal > 0 && <p className="text-sm">มูลค่ารวมทั้งใบ {baht(reqTotal)} บาท</p>}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label>หมายเหตุ (ไม่บังคับ)</Label>
+              <Input name="note" />
+            </div>
+            <p className="text-xs text-muted-foreground">ผู้จ่ายวัสดุ: {currentEmployeeName} · บันทึกแล้วระบบออกเลขที่ใบเบิกและตัดสต๊อคทุกรายการพร้อมกัน</p>
+            {error && <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
+            <DialogFooter>
+              <Button type="submit" disabled={isPending}>{isPending ? "กำลังบันทึก..." : "บันทึกใบเบิก"}</Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 
@@ -589,6 +789,11 @@ export function StockClient({
                         </span>
                       )}
                       {(t.job_code || t.project) && <span className="text-xs text-primary">JOB {[t.job_code, t.project].filter(Boolean).join(" · ")}</span>}
+                      {t.requisition_id && (
+                        <a href={`/print/stock-requisition/${t.requisition_id}`} target="_blank" rel="noopener noreferrer" className="inline-flex w-fit items-center gap-1 text-xs text-primary hover:underline">
+                          <ClipboardList className="h-3.5 w-3.5" /> ใบเบิกเลขที่ {t.requisition_doc_no ?? ""}
+                        </a>
+                      )}
                       {(t.ref_doc_no || t.accounting_ref) && (
                         <span className="text-xs text-muted-foreground">
                           {[t.ref_doc_no ? `เอกสาร: ${t.ref_doc_no}` : null, t.accounting_ref ? `บัญชี: ${t.accounting_ref}` : null].filter(Boolean).join(" · ")}

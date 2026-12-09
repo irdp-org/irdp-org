@@ -872,6 +872,7 @@ export interface Database {
           attachment_url: string | null;
           attachment_drive_id: string | null;
           attachment_name: string | null;
+          requisition_id: string | null;
           created_at: string;
         },
         {
@@ -894,8 +895,25 @@ export interface Database {
           attachment_url?: string | null;
           attachment_drive_id?: string | null;
           attachment_name?: string | null;
+          requisition_id?: string | null;
         }
       >;
+      // 0070_stock_requisitions.sql
+      stock_requisitions: TableShape<{
+        id: string;
+        doc_no: string;
+        year_no: number;
+        month_no: number;
+        seq: number;
+        requisition_date: string;
+        department_id: string | null;
+        requester_id: string;
+        issuer_id: string | null;
+        job_code: string | null;
+        project: string | null;
+        note: string | null;
+        created_at: string;
+      }>;
       assets: TableShape<{
         id: string;
         asset_tag: string | null;
@@ -1224,6 +1242,17 @@ export interface Database {
           p_attachment_name?: string | null;
         };
         Returns: number;
+      };
+      fn_create_requisition: {
+        Args: {
+          p_date: string;
+          p_requester_id: string;
+          p_job_code: string | null;
+          p_project: string | null;
+          p_note: string | null;
+          p_lines: { item_id: string; qty: number; unit_price: number | null; total_price: number | null; note: string | null }[];
+        };
+        Returns: { id: string; doc_no: string }[];
       };
       fn_delete_stock_transaction: {
         Args: { p_tx_id: string };
