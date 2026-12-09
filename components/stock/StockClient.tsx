@@ -4,7 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { th } from "date-fns/locale";
-import { Plus, PackageMinus, PackagePlus, Undo2, History, Trash2, Download, FileText, Pencil, Paperclip, Printer, ClipboardList, X } from "lucide-react";
+import { Plus, PackageMinus, PackagePlus, Undo2, History, Trash2, Download, FileText, Pencil, Paperclip, Printer, ClipboardList, X, Tags } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,6 +18,7 @@ import {
   updateStockItem,
   purchaseStock,
   createRequisition,
+  saveStockJob,
   returnStock,
   updateStockTxDocs,
   deleteStockItem,
@@ -25,6 +26,7 @@ import {
 } from "@/app/(app)/stock/actions";
 import type { StockTxKindT } from "@/lib/database.types";
 import { fifoCost, remainingLots, lotsValue } from "@/lib/stock-fifo";
+import { JobPicker, type JobOption, type JobValue } from "./JobPicker";
 
 export type StockTxRow = {
   id: string;
@@ -131,6 +133,7 @@ export function StockClient({
   currentEmployeeName,
   employees,
   requisitions,
+  jobs,
   canDelete = false,
 }: {
   items: StockItemRow[];
@@ -138,6 +141,7 @@ export function StockClient({
   currentEmployeeName: string;
   employees: { id: string; full_name: string }[];
   requisitions: RequisitionRow[];
+  jobs: JobOption[];
   canDelete?: boolean;
 }) {
   const router = useRouter();
@@ -158,13 +162,9 @@ export function StockClient({
   const [reqLines, setReqLines] = useState<ReqLine[]>([]);
   const [createdSlip, setCreatedSlip] = useState<{ id: string; docNo: string } | null>(null);
   const [showAllSlips, setShowAllSlips] = useState(false);
-
-  // Job codes/names used before → suggestions when withdrawing.
-  const jobSuggestions = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const i of items) for (const t of i.transactions) if (t.job_code) m.set(t.job_code, t.project ?? "");
-    return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]));
-  }, [items]);
+  const [reqJob, setReqJob] = useState<JobValue>({ code: "", name: "" });
+  const [adjJob, setAdjJob] = useState<JobValue>({ code: "", name: "" });
+  const [jobsOpen, setJobsOpen] = useState(false);
 
   function run(action: () => Promise<{ error?: string } | { ok: boolean }>, after: () => void) {
     setError(null);
@@ -195,6 +195,8 @@ export function StockClient({
     const err = await prepareAttachment(fd);
     if (err) return setError(err);
     const { item, mode } = adjustTarget;
+    fd.set("jobCode", adjJob.code);
+    fd.set("project", adjJob.name);
     run(
       () => (mode === "in" ? purchaseStock(item.id, fd) : returnStock(item.id, fd)),
       () => setAdjustTarget(null)
@@ -213,6 +215,7 @@ export function StockClient({
   function openRequisition(item?: StockItemRow) {
     setError(null);
     setReqLines([{ itemId: item?.id ?? "", qty: "", note: "" }]);
+    setReqJob({ code: "", name: "" });
     setReqOpen(true);
   }
 
@@ -220,6 +223,8 @@ export function StockClient({
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     fd.set("lines", JSON.stringify(reqLines.map((l) => ({ itemId: l.itemId, qty: Number(l.qty), note: l.note }))));
+    fd.set("jobCode", reqJob.code);
+    fd.set("project", reqJob.name);
     setError(null);
     startTransition(async () => {
       const res = await createRequisition(fd);
@@ -245,6 +250,7 @@ export function StockClient({
     setError(null);
     setQtyInput("");
     setPriceInput(mode === "in" ? String(latestPrice(item) ?? "") : "");
+    setAdjJob({ code: "", name: "" });
     setAdjustTarget({ item, mode });
   }
 
@@ -429,6 +435,9 @@ export function StockClient({
               <ClipboardList className="h-4 w-4" /> ทำใบเบิกวัสดุ
             </Button>
           )}
+          <Button type="button" variant="ghost" onClick={() => { setError(null); setJobsOpen(true); }}>
+            <Tags className="h-4 w-4" /> รหัส JOB ({jobs.filter((j) => j.is_active).length})
+          </Button>
         </div>
         {items.some((i) => i.transactions.length > 0) && (
           <Button type="button" variant="outline" className="gap-1" onClick={exportAllCsv}>
@@ -556,19 +565,7 @@ export function StockClient({
                         {employees.map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
                       </select>
                     </div>
-                    <div className="grid grid-cols-[8rem_1fr] gap-2">
-                      <div className="flex flex-col gap-1.5">
-                        <Label>รหัส JOB</Label>
-                        <Input name="jobCode" list="stock-jobs" placeholder="02-69-018" />
-                        <datalist id="stock-jobs">
-                          {jobSuggestions.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
-                        </datalist>
-                      </div>
-                      <div className="flex flex-col gap-1.5">
-                        <Label>ชื่อ JOB / หลักสูตร</Label>
-                        <Input name="project" placeholder="เช่น BEP รุ่นที่ 8" />
-                      </div>
-                    </div>
+                    <JobPicker jobs={jobs} value={adjJob} onChange={setAdjJob} label="คืนจาก JOB / หลักสูตร" />
                   </>
                 )}
 
@@ -603,19 +600,7 @@ export function StockClient({
                 </select>
               </div>
             </div>
-            <div className="grid grid-cols-[8rem_1fr] gap-2">
-              <div className="flex flex-col gap-1.5">
-                <Label>รหัส JOB</Label>
-                <Input name="jobCode" list="stock-jobs" placeholder="02-69-018" />
-                <datalist id="stock-jobs">
-                  {jobSuggestions.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
-                </datalist>
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label>เพื่อใช้ในงาน (ชื่อ JOB / หลักสูตร)</Label>
-                <Input name="project" placeholder="เช่น BEP รุ่นที่ 8" />
-              </div>
-            </div>
+            <JobPicker jobs={jobs} value={reqJob} onChange={setReqJob} label="เพื่อใช้ในงาน (JOB / หลักสูตร)" />
 
             <div className="flex flex-col gap-2">
               <Label>รายการที่เบิก</Label>
@@ -687,6 +672,8 @@ export function StockClient({
           </form>
         </DialogContent>
       </Dialog>
+
+      <JobManager open={jobsOpen} onOpenChange={setJobsOpen} jobs={jobs} onSaved={() => router.refresh()} />
 
       {/* Add attachment / refs to an existing movement */}
       <Dialog open={!!docsTarget} onOpenChange={(o) => { if (!o) { setDocsTarget(null); setError(null); } }}>
@@ -814,5 +801,85 @@ export function StockClient({
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+/** Register of รหัส JOB ↔ ชื่อ JOB: search, add, rename, switch off. */
+function JobManager({ open, onOpenChange, jobs, onSaved }: { open: boolean; onOpenChange: (o: boolean) => void; jobs: JobOption[]; onSaved: () => void }) {
+  const [q, setQ] = useState("");
+  const [showInactive, setShowInactive] = useState(false);
+  const [editing, setEditing] = useState<JobOption | "new" | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+
+  const list = useMemo(() => {
+    const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return jobs.filter((j) => (showInactive || j.is_active) && terms.every((t) => `${j.job_code} ${j.name}`.toLowerCase().includes(t)));
+  }, [jobs, q, showInactive]);
+
+  function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const existing = editing && editing !== "new" ? editing : null;
+    setMsg(null);
+    start(async () => {
+      const res = await saveStockJob(existing?.id ?? null, fd);
+      if ("error" in res && res.error) return setMsg(res.error);
+      setEditing(null);
+      onSaved();
+    });
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) { setEditing(null); setMsg(null); } }}>
+      <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader><DialogTitle>รหัส JOB ↔ ชื่อ JOB</DialogTitle></DialogHeader>
+        {editing ? (
+          <form onSubmit={submit} className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              <Label>รหัส JOB</Label>
+              <Input name="jobCode" defaultValue={editing === "new" ? "" : editing.job_code} placeholder="เช่น 02-69-027" disabled={editing !== "new"} required />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label>ชื่อ JOB / หลักสูตร</Label>
+              <Input name="name" defaultValue={editing === "new" ? "" : editing.name} placeholder="เช่น BEP รุ่นที่ 9" required autoFocus />
+            </div>
+            {editing !== "new" && (
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" defaultChecked={editing.is_active} onChange={(e) => { const f = e.currentTarget.form; if (f) (f.elements.namedItem("isActive") as HTMLInputElement).value = String(e.currentTarget.checked); }} />
+                ใช้งาน (ไม่ติ๊ก = ซ่อนจากตัวเลือก เช่น JOB ที่ยกเลิก)
+                <input type="hidden" name="isActive" defaultValue={String(editing.is_active)} />
+              </label>
+            )}
+            {msg && <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{msg}</p>}
+            <DialogFooter className="gap-2">
+              <Button type="button" variant="ghost" onClick={() => setEditing(null)}>ย้อนกลับ</Button>
+              <Button type="submit" disabled={pending}>{pending ? "กำลังบันทึก..." : "บันทึก"}</Button>
+            </DialogFooter>
+          </form>
+        ) : (
+          <>
+            <div className="flex gap-2">
+              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหารหัสหรือชื่อ" />
+              <Button type="button" size="sm" onClick={() => { setMsg(null); setEditing("new"); }}><Plus className="h-4 w-4" /> เพิ่ม</Button>
+            </div>
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} /> แสดง JOB ที่ยกเลิก/ซ่อนไว้ด้วย
+            </label>
+            <ul className="flex flex-col divide-y divide-border">
+              {list.map((j) => (
+                <li key={j.id} className="flex items-center justify-between gap-2 py-1.5 text-sm">
+                  <span className={j.is_active ? "" : "text-muted-foreground line-through"}>
+                    <span className="font-medium">{j.job_code}</span> · {j.name}
+                  </span>
+                  <button type="button" onClick={() => { setMsg(null); setEditing(j); }} className="text-muted-foreground hover:text-primary" aria-label="แก้ไข"><Pencil className="h-3.5 w-3.5" /></button>
+                </li>
+              ))}
+              {list.length === 0 && <li className="py-4 text-center text-sm text-muted-foreground">ไม่พบ JOB</li>}
+            </ul>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

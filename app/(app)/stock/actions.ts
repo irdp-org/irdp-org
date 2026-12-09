@@ -180,6 +180,7 @@ export async function returnStock(itemId: string, fd: FormData) {
     .filter((t) => t.kind === "deduct" && t.unit_price != null)
     .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
   const unitPrice = lastOut?.unit_price ?? fifoCost(history, 1).unit;
+  await rememberJob(str(fd, "jobCode"), str(fd, "project"), employee.id);
 
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("fn_adjust_stock", {
@@ -196,6 +197,39 @@ export async function returnStock(itemId: string, fd: FormData) {
   if (error) return { error: friendlyRpcError(error) };
   revalidatePath("/stock");
   return { ok: true as const, remaining: data as number };
+}
+
+/** Remember a JOB code ↔ name pair the first time it is used, so the next
+ * slip can just pick it. An existing code is never renamed from here (that's
+ * done deliberately in the JOB list). */
+async function rememberJob(jobCode: string | null, name: string | null, employeeId: string) {
+  if (!jobCode || !name) return;
+  const supabase = await createClient();
+  await supabase
+    .from("stock_jobs")
+    .upsert({ job_code: jobCode, name, created_by: employeeId }, { onConflict: "job_code", ignoreDuplicates: true });
+}
+
+const JOB_CODE_RE = /^[0-9A-Za-z][0-9A-Za-z\-\/\.]{1,29}$/;
+
+/** Add or edit a JOB in the register (code is fixed once created). */
+export async function saveStockJob(id: string | null, fd: FormData) {
+  const employee = await getCurrentEmployee();
+  if (!employee) return { error: "unauthorized" };
+  const name = str(fd, "name");
+  const code = str(fd, "jobCode");
+  if (!name) return { error: "กรุณากรอกชื่อ JOB" };
+  const supabase = await createClient();
+  if (id) {
+    const { error } = await supabase.from("stock_jobs").update({ name, is_active: fd.get("isActive") !== "false" }).eq("id", id);
+    if (error) return { error: error.message };
+  } else {
+    if (!code || !JOB_CODE_RE.test(code)) return { error: "กรุณากรอกรหัส JOB เช่น 02-69-018" };
+    const { error } = await supabase.from("stock_jobs").insert({ job_code: code, name, created_by: employee.id });
+    if (error) return { error: error.message.includes("duplicate") ? `รหัส ${code} มีอยู่แล้ว` : error.message };
+  }
+  revalidatePath("/stock");
+  return { ok: true };
 }
 
 /** ใบเบิกวัสดุย่อย — one slip, one or more items. Each line is valued FIFO
@@ -225,6 +259,7 @@ export async function createRequisition(fd: FormData) {
     priced.push({ item_id: l.itemId, qty: Number(l.qty), unit_price: unit, total_price: unit == null ? null : total, note: l.note?.trim() || null });
   }
 
+  await rememberJob(str(fd, "jobCode"), str(fd, "project"), employee.id);
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("fn_create_requisition", {
     p_date: date,

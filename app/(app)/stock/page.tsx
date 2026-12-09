@@ -34,7 +34,7 @@ export default async function StockPage() {
   // RLS (fn_can_use_stock) scopes these the same way — the check above is
   // just so the empty state reads correctly rather than looking like "no
   // items yet" for someone who simply isn't allowed on this page.
-  const [{ data: items }, { data: txRows }, { data: reqRows }] = await Promise.all([
+  const [{ data: items }, { data: txRows }, { data: reqRows }, { data: jobRows }] = await Promise.all([
     supabase.from("stock_items").select("id, name, unit, quantity_on_hand, category, spec, supplier, created_at").order("name"),
     supabase
       .from("stock_transactions")
@@ -46,6 +46,7 @@ export default async function StockPage() {
       .select("id, doc_no, requisition_date, requester_id, job_code, project, created_at")
       .order("created_at", { ascending: false })
       .limit(100),
+    supabase.from("stock_jobs").select("id, job_code, name, is_active").order("job_code", { ascending: false }),
   ]);
 
   // Everyone (active or not) for names in the history; active ones for the
@@ -93,6 +94,7 @@ export default async function StockPage() {
           currentEmployeeName={employee.full_name}
           employees={employeeOptions}
           requisitions={requisitions}
+          jobs={jobRows ?? []}
           canDelete={employee.role === "admin"}
         />
       </div>

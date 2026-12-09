@@ -108,6 +108,11 @@ export default async function StockCardPage({
   const { data: people } = ids.length ? await supabase.from("employee_directory").select("id, full_name").in("id", ids) : { data: [] };
   const firstName = new Map((people ?? []).map((p) => [p.id, p.full_name.split(" ")[0]]));
 
+  // Job names come from the JOB register when a movement only has the code.
+  const codes = [...new Set(txs.map((t) => t.job_code).filter((c): c is string => !!c))];
+  const { data: jobRows } = codes.length ? await supabase.from("stock_jobs").select("job_code, name").in("job_code", codes) : { data: [] };
+  const jobName = new Map((jobRows ?? []).map((j) => [j.job_code, j.name]));
+
   const before = txs.filter((t) => t.day < fromKey);
   const inRange = txs.filter((t) => t.day >= fromKey && t.day <= toKey);
   const openQty = before.reduce((n, t) => n + t.delta, 0);
@@ -209,7 +214,7 @@ export default async function StockCardPage({
                   <td className={`${cell} text-center`}>{shortDate(t.day)}</td>
                   <td className={cell}>{t.kind === "return" ? `คืนโดย ${party}` : party}</td>
                   <td className={`${cell} text-center`}>{t.job_code ?? ""}</td>
-                  <td className={cell}>{t.kind === "purchase" ? "การสั่งซื้อ" : t.project ?? ""}</td>
+                  <td className={cell}>{t.kind === "purchase" ? "การสั่งซื้อ" : t.project ?? jobName.get(t.job_code ?? "") ?? ""}</td>
                   <td className={cell}>{t.ref_doc_no ?? ""}</td>
                   <td className={`${cell} text-right`}>{money(t.unit_price)}</td>
                   <td className={`${cell} text-right`}>{incoming ? qtyFmt(t.delta) : ""}</td>

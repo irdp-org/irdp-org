@@ -898,6 +898,19 @@ export interface Database {
           requisition_id?: string | null;
         }
       >;
+      // 0071_stock_jobs.sql
+      stock_jobs: TableShape<
+        {
+          id: string;
+          job_code: string;
+          name: string;
+          is_active: boolean;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        },
+        { job_code: string; name: string; is_active?: boolean; created_by?: string | null }
+      >;
       // 0070_stock_requisitions.sql
       stock_requisitions: TableShape<{
         id: string;
