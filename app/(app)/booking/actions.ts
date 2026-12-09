@@ -6,7 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee } from "@/lib/auth";
 import { canEdit } from "@/lib/rbac";
 import { notify } from "@/lib/notify";
-import { createEvent, updateEvent, deleteEvent } from "@/lib/google-calendar";
+import { createEvent, updateEvent, deleteEvent, listEventsOverlapping, type CalendarKey } from "@/lib/google-calendar";
 import { generateDocFromTemplate, stampSignatureAtMarker, docIdFromUrl } from "@/lib/google-docs";
 import { sendMail } from "@/lib/gmail";
 
@@ -162,6 +162,62 @@ async function deleteRoomFromGoogle(bookingId: string) {
   await admin.from("calendar_events").delete().eq("source_module", "room").eq("source_id", bookingId);
 }
 
+/**
+ * Live clash check against the shared Google calendar (van / room / camera).
+ *
+ * The old booking system writes straight into these same Google calendars and
+ * is still being used, so a slot can be taken there without any row in our
+ * booking tables (real case: 9 Dec 2569 van, booked in the old system on
+ * 16 Nov, then double-booked here). Our DB check alone can't see that, so
+ * every create/edit also asks Google what's in the window. Every event counts
+ * except the one that belongs to the booking being edited. For rooms (all
+ * rooms share one calendar) only events that name the chosen room count.
+ * If Google can't be reached the booking is allowed (logged) rather than
+ * blocking everyone.
+ */
+async function getGoogleCalendarConflict(
+  key: CalendarKey,
+  startAt: string,
+  endAt: string,
+  opts: { ownBookingId?: string; roomName?: string } = {}
+) {
+  const events = await listEventsOverlapping(key, startAt, endAt);
+  if (!events?.length) return null;
+
+  let ownGoogleId: string | null = null;
+  if (opts.ownBookingId) {
+    const admin = createAdminClient();
+    const { data: ce } = await admin
+      .from("calendar_events")
+      .select("google_event_id")
+      .eq("source_module", key)
+      .eq("source_id", opts.ownBookingId)
+      .maybeSingle();
+    ownGoogleId = ce?.google_event_id ?? null;
+  }
+
+  const hit = events.find((e) => {
+    if (!e.id || e.id === ownGoogleId) return false;
+    if (opts.roomName) {
+      const text = `${e.summary ?? ""} ${e.description ?? ""} ${e.location ?? ""}`;
+      return text.includes(opts.roomName);
+    }
+    return true;
+  });
+  if (!hit) return null;
+
+  const start = hit.start?.dateTime ?? (hit.start?.date ? `${hit.start.date}T00:00:00+07:00` : startAt);
+  const end = hit.end?.dateTime ?? (hit.end?.date ? `${hit.end.date}T00:00:00+07:00` : endAt);
+  // Old-system events carry "ผู้จองคือ : <name>", ours "ผู้จอง: <name>".
+  const by = hit.description?.match(/ผู้จอง(?:คือ)?\s*:\s*([^\n]+)/)?.[1]?.trim() ?? "ไม่ระบุผู้จอง";
+  return {
+    requester_name: by,
+    start_at: start,
+    end_at: end,
+    title: `${hit.summary ?? "(ไม่มีชื่อ)"} — ในปฏิทิน Google`,
+  };
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Van Booking
 // ─────────────────────────────────────────────────────────────────────────────
@@ -177,7 +233,10 @@ async function getVanConflict(vehicleId: string, startAt: string, endAt: string,
     .gt("end_at", startAt);
   if (excludeId) q = q.neq("id", excludeId);
   const { data } = await q.limit(1);
-  if (!data?.length) return null;
+  if (!data?.length) {
+    const g = await getGoogleCalendarConflict("van", startAt, endAt, { ownBookingId: excludeId });
+    return g ? { requester_name: g.requester_name, start_at: g.start_at, end_at: g.end_at, destination: g.title } : null;
+  }
 
   const c = data[0];
   const { data: people } = await supabase
@@ -404,7 +463,12 @@ async function getRoomConflict(roomId: string, startAt: string, endAt: string, e
     .gt("end_at", startAt);
   if (excludeId) q = q.neq("id", excludeId);
   const { data } = await q.limit(1);
-  if (!data?.length) return null;
+  if (!data?.length) {
+    const { data: room } = await supabase.from("rooms").select("name").eq("id", roomId).maybeSingle();
+    if (!room?.name) return null;
+    const g = await getGoogleCalendarConflict("room", startAt, endAt, { ownBookingId: excludeId, roomName: room.name });
+    return g ? { requester_name: g.requester_name, start_at: g.start_at, end_at: g.end_at, title: g.title } : null;
+  }
 
   const c = data[0];
   const { data: people } = await supabase
@@ -534,7 +598,10 @@ async function getCameraConflict(startAt: string, endAt: string, excludeId?: str
     .gt("end_at", startAt);
   if (excludeId) q = q.neq("id", excludeId);
   const { data } = await q.limit(1);
-  if (!data?.length) return null;
+  if (!data?.length) {
+    const g = await getGoogleCalendarConflict("camera", startAt, endAt, { ownBookingId: excludeId });
+    return g ? { requester_name: g.requester_name, start_at: g.start_at, end_at: g.end_at, purpose: g.title } : null;
+  }
 
   const c = data[0];
   const { data: people } = await supabase

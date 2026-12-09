@@ -144,6 +144,31 @@ export async function deleteEvent(key: CalendarKey, googleEventId: string): Prom
   }
 }
 
+/** Events overlapping [startISO, endISO) in one calendar — used for the live
+ * clash check at booking time. Returns null (not []) when Google can't be
+ * reached, so the caller can tell "no clash" from "couldn't check". */
+export async function listEventsOverlapping(
+  key: CalendarKey,
+  startISO: string,
+  endISO: string
+): Promise<calendar_v3.Schema$Event[] | null> {
+  try {
+    const res = await getClient().events.list({
+      calendarId: calendarId(key),
+      // Google: timeMin bounds the event END, timeMax bounds the event START,
+      // so this returns exactly the events that overlap the window.
+      timeMin: startISO,
+      timeMax: endISO,
+      singleEvents: true,
+      maxResults: 50,
+    });
+    return (res.data.items ?? []).filter((e) => e.status !== "cancelled");
+  } catch (err) {
+    console.error(`[google-calendar] listEventsOverlapping (${key}) failed`, err);
+    return null;
+  }
+}
+
 /** Simple time-window pull (events.list with updatedMin), not a stored
  * syncToken — agreed-simple approach per the Phase 1 plan. showDeleted
  * surfaces cancellations so the caller can remove its local copy too. */
