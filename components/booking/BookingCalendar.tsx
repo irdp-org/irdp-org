@@ -33,7 +33,7 @@ import {
 import { VanBookingSheet, type EmployeeOption } from "./VanBookingSheet";
 import { RoomBookingSheet, type RoomOption } from "./RoomBookingSheet";
 import { CameraBookingSheet } from "./CameraBookingSheet";
-import { adminDeleteVanBooking, adminDeleteRoomBooking, adminDeleteCameraBooking } from "@/app/(app)/booking/actions";
+import { deleteVanBooking, deleteRoomBooking, deleteCameraBooking } from "@/app/(app)/booking/actions";
 
 export type BookingEvent = {
   id: string;
@@ -97,18 +97,24 @@ export function BookingCalendar({ events, vehicleId, employees, rooms, currentEm
   // Requesters may edit their own live bookings; hr/admin may edit anything,
   // including cancelled/history rows that no list shows. Delete is hr/admin only
   // (same rule as the trash button in each list). The server re-checks both.
+  // Captured once per mount (render must stay pure); fine for a "has it ended" check.
+  const [nowMs] = useState(() => Date.now());
   const canEditEvent = (ev: BookingEvent) =>
     canEdit || (ev.requester_id === currentEmployeeId && ev.status === "booked");
+  // Owners may delete their own booking until it has ended (past ones stay as
+  // history); hr/admin may delete anything. The server enforces the same rule.
+  const canDeleteEvent = (ev: BookingEvent) =>
+    canEdit || (ev.requester_id === currentEmployeeId && new Date(ev.end_at).getTime() > nowMs);
 
   function handleDelete(ev: BookingEvent) {
     setDeleteError(null);
     startTransition(async () => {
       const res =
         ev.type === "van"
-          ? await adminDeleteVanBooking(ev.id)
+          ? await deleteVanBooking(ev.id)
           : ev.type === "room"
-            ? await adminDeleteRoomBooking(ev.id)
-            : await adminDeleteCameraBooking(ev.id);
+            ? await deleteRoomBooking(ev.id)
+            : await deleteCameraBooking(ev.id);
       if (res && "error" in res && res.error) {
         setDeleteError(res.error);
         return;
@@ -240,7 +246,7 @@ export function BookingCalendar({ events, vehicleId, employees, rooms, currentEm
                     </div>
                   )}
                 </div>
-                {(canEditEvent(ev) || canEdit) && (
+                {(canEditEvent(ev) || canDeleteEvent(ev)) && (
                   <div className="flex shrink-0 items-center">
                     {canEditEvent(ev) && (
                       <Button
@@ -258,7 +264,7 @@ export function BookingCalendar({ events, vehicleId, employees, rooms, currentEm
                         <Pencil className="h-4 w-4" />
                       </Button>
                     )}
-                    {canEdit && (
+                    {canDeleteEvent(ev) && (
                       <AlertDialog>
                         <AlertDialogTrigger asChild>
                           <Button

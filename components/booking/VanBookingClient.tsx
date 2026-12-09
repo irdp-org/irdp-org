@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Bus, Plus, X, Trash2, ExternalLink, Pencil } from "lucide-react";
+import { Bus, Plus, Trash2, ExternalLink, Pencil } from "lucide-react";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -20,7 +20,7 @@ import {
 import { EmptyState } from "@/components/shell/EmptyState";
 import { SortableTable, type Column } from "@/components/shared/SortableTable";
 import { VanBookingSheet, type EmployeeOption } from "./VanBookingSheet";
-import { cancelVanBooking, adminDeleteVanBooking, generateVanDoc } from "@/app/(app)/booking/actions";
+import { deleteVanBooking, generateVanDoc } from "@/app/(app)/booking/actions";
 import { GenerateDocButton } from "./GenerateDocButton";
 import { VanBookingHistory } from "./VanBookingHistory";
 import { cn } from "@/lib/utils";
@@ -97,6 +97,8 @@ export function VanBookingClient({
   // Remount the sheet on every open so its fields start from the right booking.
   const [sheetKey, setSheetKey] = useState(0);
   const [isPending, startTransition] = useTransition();
+  // Captured once per mount (render must stay pure); used for "has it ended".
+  const [nowMs] = useState(() => Date.now());
 
   function openCreate() {
     setEditing(null);
@@ -110,16 +112,13 @@ export function VanBookingClient({
     setSheetOpen(true);
   }
 
-  function handleCancel(id: string) {
+  function handleDelete(id: string) {
     startTransition(async () => {
-      await cancelVanBooking(id);
-      router.refresh();
-    });
-  }
-
-  function handleAdminDelete(id: string) {
-    startTransition(async () => {
-      await adminDeleteVanBooking(id);
+      const res = await deleteVanBooking(id);
+      if (res && "error" in res && res.error) {
+        window.alert(res.error);
+        return;
+      }
       router.refresh();
     });
   }
@@ -202,30 +201,7 @@ export function VanBookingClient({
                 <ExternalLink className="h-4 w-4" />
               </a>
             )}
-            {cancellable && b.status === "booked" && (
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button size="icon" variant="ghost" className="text-muted-foreground hover:text-danger" disabled={isPending}>
-                    <X className="h-4 w-4" />
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>ยืนยันการยกเลิก</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      ต้องการยกเลิกการจองรถตู้{b.destination ? ` ไป${b.destination}` : ""} ใช่หรือไม่?
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>ไม่</AlertDialogCancel>
-                    <AlertDialogAction className="bg-danger hover:bg-danger/90" onClick={() => handleCancel(b.id)}>
-                      ยกเลิกการจอง
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            )}
-            {canEdit && (
+            {(canEdit || (isMine && new Date(b.end_at).getTime() > nowMs)) && (
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <Button size="icon" variant="ghost" className="text-muted-foreground hover:text-danger" disabled={isPending}>
@@ -234,13 +210,13 @@ export function VanBookingClient({
                 </AlertDialogTrigger>
                 <AlertDialogContent>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>ลบรายการจองรถตู้</AlertDialogTitle>
-                    <AlertDialogDescription>ลบรายการนี้ออกจากระบบถาวร ไม่สามารถกู้คืนได้</AlertDialogDescription>
+                    <AlertDialogTitle>ลบการจองรถตู้</AlertDialogTitle>
+                    <AlertDialogDescription>ลบแล้วรถตู้จะว่างให้คนอื่นจองได้ทันที และกู้คืนไม่ได้</AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
                     <AlertDialogCancel>ยกเลิก</AlertDialogCancel>
-                    <AlertDialogAction className="bg-danger hover:bg-danger/90" onClick={() => handleAdminDelete(b.id)}>
-                      ลบถาวร
+                    <AlertDialogAction className="bg-danger hover:bg-danger/90" onClick={() => handleDelete(b.id)}>
+                      ลบการจอง
                     </AlertDialogAction>
                   </AlertDialogFooter>
                 </AlertDialogContent>

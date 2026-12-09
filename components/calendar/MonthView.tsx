@@ -23,9 +23,9 @@ import { formatThaiDate } from "@/lib/format-th";
 import type { Database } from "@/lib/database.types";
 import { EventSheet, type ExistingOrgEvent } from "./EventSheet";
 import {
-  adminDeleteVanBooking,
-  adminDeleteRoomBooking,
-  adminDeleteCameraBooking,
+  deleteVanBooking,
+  deleteRoomBooking,
+  deleteCameraBooking,
 } from "@/app/(app)/booking/actions";
 import { deleteOrgEvent } from "@/app/(app)/calendar/actions";
 
@@ -97,7 +97,7 @@ export function MonthView({
       const bookingTab = ev.source_module ? BOOKING_SOURCE_TAB[ev.source_module] : undefined;
       if (bookingTab && ev.source_id) {
         const action =
-          bookingTab === "van" ? adminDeleteVanBooking : bookingTab === "room" ? adminDeleteRoomBooking : adminDeleteCameraBooking;
+          bookingTab === "van" ? deleteVanBooking : bookingTab === "room" ? deleteRoomBooking : deleteCameraBooking;
         await action(ev.source_id);
       } else {
         await deleteOrgEvent(ev.id);

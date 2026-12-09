@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { DoorOpen, Plus, X, Trash2, LayoutList, CalendarRange, Pencil } from "lucide-react";
+import { DoorOpen, Plus, Trash2, LayoutList, CalendarRange, Pencil } from "lucide-react";
 import { isToday, isTomorrow } from "date-fns";
 import { formatThaiDate } from "@/lib/format-th";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,7 @@ import { EmptyState } from "@/components/shell/EmptyState";
 import { SortableTable, type Column } from "@/components/shared/SortableTable";
 import { RoomBookingSheet, type RoomOption } from "./RoomBookingSheet";
 import { RoomTimeline, type TimelineBooking } from "./RoomTimeline";
-import { cancelRoomBooking, adminDeleteRoomBooking, generateRoomDoc } from "@/app/(app)/booking/actions";
+import { deleteRoomBooking, generateRoomDoc } from "@/app/(app)/booking/actions";
 import { GenerateDocButton } from "./GenerateDocButton";
 
 export type RoomBookingRow = {
@@ -75,6 +75,8 @@ export function RoomBookingClient({ bookings, rooms, currentEmployeeId, canEdit 
   // Remount the sheet on every open so its fields start from the right booking.
   const [sheetKey, setSheetKey] = useState(0);
   const [isPending, startTransition] = useTransition();
+  // Captured once per mount (render must stay pure); used for "has it ended".
+  const [nowMs] = useState(() => Date.now());
   const [view, setView] = useState<"list" | "timeline">("list");
   const [timelineDate, setTimelineDate] = useState(todayStr());
 
@@ -92,16 +94,13 @@ export function RoomBookingClient({ bookings, rooms, currentEmployeeId, canEdit 
     setSheetOpen(true);
   }
 
-  function handleCancel(id: string) {
+  function handleDelete(id: string) {
     startTransition(async () => {
-      await cancelRoomBooking(id);
-      router.refresh();
-    });
-  }
-
-  function handleAdminDelete(id: string) {
-    startTransition(async () => {
-      await adminDeleteRoomBooking(id);
+      const res = await deleteRoomBooking(id);
+      if (res && "error" in res && res.error) {
+        window.alert(res.error);
+        return;
+      }
       router.refresh();
     });
   }
@@ -165,7 +164,6 @@ export function RoomBookingClient({ bookings, rooms, currentEmployeeId, canEdit 
       key: "actions",
       label: "จัดการ",
       render: (b) => {
-        const room = roomById.get(b.room_id);
         const isMine = b.requester_id === currentEmployeeId;
         const cancellable = isMine || canEdit;
         return (
@@ -184,30 +182,7 @@ export function RoomBookingClient({ bookings, rooms, currentEmployeeId, canEdit 
               </Button>
             )}
             <GenerateDocButton id={b.id} generate={generateRoomDoc} label="ออกใบจองห้อง" />
-            {cancellable && b.status === "booked" && (
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button size="icon" variant="ghost" className="text-muted-foreground hover:text-danger" disabled={isPending}>
-                    <X className="h-4 w-4" />
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>ยืนยันการยกเลิก</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      ต้องการยกเลิกการจอง{room?.name ? `ห้อง${room.name}` : "ห้องประชุม"}{b.title ? ` "${b.title}"` : ""} ใช่หรือไม่?
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>ไม่</AlertDialogCancel>
-                    <AlertDialogAction className="bg-danger hover:bg-danger/90" onClick={() => handleCancel(b.id)}>
-                      ยกเลิกการจอง
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            )}
-            {canEdit && (
+            {(canEdit || (isMine && new Date(b.end_at).getTime() > nowMs)) && (
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <Button size="icon" variant="ghost" className="text-muted-foreground hover:text-danger" disabled={isPending}>
@@ -216,13 +191,13 @@ export function RoomBookingClient({ bookings, rooms, currentEmployeeId, canEdit 
                 </AlertDialogTrigger>
                 <AlertDialogContent>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>ลบรายการจองห้องประชุม</AlertDialogTitle>
-                    <AlertDialogDescription>ลบรายการนี้ออกจากระบบถาวร ไม่สามารถกู้คืนได้</AlertDialogDescription>
+                    <AlertDialogTitle>ลบการจองห้องประชุม</AlertDialogTitle>
+                    <AlertDialogDescription>ลบแล้วห้องจะว่างให้คนอื่นจองได้ทันที และกู้คืนไม่ได้</AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
                     <AlertDialogCancel>ยกเลิก</AlertDialogCancel>
-                    <AlertDialogAction className="bg-danger hover:bg-danger/90" onClick={() => handleAdminDelete(b.id)}>
-                      ลบถาวร
+                    <AlertDialogAction className="bg-danger hover:bg-danger/90" onClick={() => handleDelete(b.id)}>
+                      ลบการจอง
                     </AlertDialogAction>
                   </AlertDialogFooter>
                 </AlertDialogContent>

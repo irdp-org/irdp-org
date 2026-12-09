@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Camera, Plus, X, Trash2, Pencil } from "lucide-react";
+import { Camera, Plus, Trash2, Pencil } from "lucide-react";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -20,7 +20,7 @@ import {
 import { EmptyState } from "@/components/shell/EmptyState";
 import { SortableTable, type Column } from "@/components/shared/SortableTable";
 import { CameraBookingSheet } from "./CameraBookingSheet";
-import { cancelCameraBooking, adminDeleteCameraBooking } from "@/app/(app)/booking/actions";
+import { deleteCameraBooking } from "@/app/(app)/booking/actions";
 
 export type CameraBookingRow = {
   id: string;
@@ -59,17 +59,16 @@ export function CameraBookingClient({ bookings, currentEmployeeId, canEdit }: Pr
   // Remount the sheet on every open so its fields start from the right booking.
   const [sheetKey, setSheetKey] = useState(0);
   const [isPending, startTransition] = useTransition();
+  // Captured once per mount (render must stay pure); used for "has it ended".
+  const [nowMs] = useState(() => Date.now());
 
-  function handleCancel(id: string) {
+  function handleDelete(id: string) {
     startTransition(async () => {
-      await cancelCameraBooking(id);
-      router.refresh();
-    });
-  }
-
-  function handleAdminDelete(id: string) {
-    startTransition(async () => {
-      await adminDeleteCameraBooking(id);
+      const res = await deleteCameraBooking(id);
+      if (res && "error" in res && res.error) {
+        window.alert(res.error);
+        return;
+      }
       router.refresh();
     });
   }
@@ -130,28 +129,7 @@ export function CameraBookingClient({ bookings, currentEmployeeId, canEdit }: Pr
                 <Pencil className="h-4 w-4" />
               </Button>
             )}
-            {editable && b.status === "booked" && (
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button size="icon" variant="ghost" className="text-muted-foreground hover:text-danger" disabled={isPending}>
-                    <X className="h-4 w-4" />
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>ยืนยันการยกเลิก</AlertDialogTitle>
-                    <AlertDialogDescription>ต้องการยกเลิกการจองกล้อง{b.purpose ? ` "${b.purpose}"` : ""} ใช่หรือไม่?</AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>ไม่</AlertDialogCancel>
-                    <AlertDialogAction className="bg-danger hover:bg-danger/90" onClick={() => handleCancel(b.id)}>
-                      ยกเลิกการจอง
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            )}
-            {canEdit && (
+            {(canEdit || (isMine && new Date(b.end_at).getTime() > nowMs)) && (
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <Button size="icon" variant="ghost" className="text-muted-foreground hover:text-danger" disabled={isPending}>
@@ -160,13 +138,13 @@ export function CameraBookingClient({ bookings, currentEmployeeId, canEdit }: Pr
                 </AlertDialogTrigger>
                 <AlertDialogContent>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>ลบรายการจองกล้อง</AlertDialogTitle>
-                    <AlertDialogDescription>ลบรายการนี้ออกจากระบบถาวร ไม่สามารถกู้คืนได้</AlertDialogDescription>
+                    <AlertDialogTitle>ลบการจองกล้อง</AlertDialogTitle>
+                    <AlertDialogDescription>ลบแล้วกล้องจะว่างให้คนอื่นจองได้ทันที และกู้คืนไม่ได้</AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
                     <AlertDialogCancel>ยกเลิก</AlertDialogCancel>
-                    <AlertDialogAction className="bg-danger hover:bg-danger/90" onClick={() => handleAdminDelete(b.id)}>
-                      ลบถาวร
+                    <AlertDialogAction className="bg-danger hover:bg-danger/90" onClick={() => handleDelete(b.id)}>
+                      ลบการจอง
                     </AlertDialogAction>
                   </AlertDialogFooter>
                 </AlertDialogContent>

@@ -65,6 +65,22 @@ async function authorizeEdit(row: { requester_id: string; status: string } | nul
   return { employee, live } as const;
 }
 
+/** Who may delete a booking outright (frees the slot and removes it from the
+ * calendars + Google): hr/admin — any booking; the person who booked it —
+ * their own, as long as it hasn't ended yet. Past bookings stay as records
+ * (trip history / expense claims); hr/admin can still remove those. */
+async function authorizeDelete(row: { requester_id: string; end_at: string } | null) {
+  const employee = await getCurrentEmployee();
+  if (!employee) return { error: "unauthorized" } as const;
+  if (!row) return { error: "ไม่พบรายการจอง" } as const;
+  if (canEdit(employee.role)) return { employee } as const;
+  if (row.requester_id !== employee.id) return { error: "ลบได้เฉพาะการจองของตัวเอง" } as const;
+  if (new Date(row.end_at).getTime() <= Date.now()) {
+    return { error: "การจองที่ผ่านไปแล้วลบไม่ได้ (เก็บไว้เป็นประวัติ) — ติดต่อ HR หากต้องการลบ" } as const;
+  }
+  return { employee } as const;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Google Calendar helpers
 // ─────────────────────────────────────────────────────────────────────────────
@@ -124,7 +140,7 @@ async function deleteVanFromGoogle(bookingId: string) {
     .maybeSingle();
   if (ce?.google_event_id) await deleteEvent("van", ce.google_event_id);
   // The 0007 trigger deletes calendar_events on a status→cancelled UPDATE, but
-  // not on a hard DELETE (adminDeleteVanBooking) — the trigger never fires for
+  // not on a hard DELETE (deleteVanBooking) — the trigger never fires for
   // that, so clean it up explicitly here too (harmless no-op on the cancel path).
   await admin.from("calendar_events").delete().eq("source_module", "van").eq("source_id", bookingId);
 }
@@ -169,9 +185,10 @@ async function deleteRoomFromGoogle(bookingId: string) {
  * is still being used, so a slot can be taken there without any row in our
  * booking tables (real case: 9 Dec 2569 van, booked in the old system on
  * 16 Nov, then double-booked here). Our DB check alone can't see that, so
- * every create/edit also asks Google what's in the window. Every event counts
- * except the one that belongs to the booking being edited. For rooms (all
- * rooms share one calendar) only events that name the chosen room count.
+ * every create/edit also asks Google what's in the window. Only events with no
+ * booking behind them count (app bookings are already checked against the
+ * DB). For rooms (all rooms share one calendar) only events that name the
+ * chosen room count.
  * If Google can't be reached the booking is allowed (logged) rather than
  * blocking everyone.
  */
@@ -179,25 +196,26 @@ async function getGoogleCalendarConflict(
   key: CalendarKey,
   startAt: string,
   endAt: string,
-  opts: { ownBookingId?: string; roomName?: string } = {}
+  opts: { roomName?: string } = {}
 ) {
   const events = await listEventsOverlapping(key, startAt, endAt);
   if (!events?.length) return null;
 
-  let ownGoogleId: string | null = null;
-  if (opts.ownBookingId) {
-    const admin = createAdminClient();
-    const { data: ce } = await admin
-      .from("calendar_events")
-      .select("google_event_id")
-      .eq("source_module", key)
-      .eq("source_id", opts.ownBookingId)
-      .maybeSingle();
-    ownGoogleId = ce?.google_event_id ?? null;
-  }
+  // Events that already belong to a booking in our tables are covered by the
+  // DB check (and the app is the source of truth for them now that the old
+  // system is closed) — only events with no booking behind them count here,
+  // e.g. something added straight into the Google calendar.
+  const admin = createAdminClient();
+  const ids = events.map((e) => e.id).filter((x): x is string => !!x);
+  const { data: linked } = await admin
+    .from("calendar_events")
+    .select("google_event_id")
+    .eq("source_module", key)
+    .in("google_event_id", ids);
+  const appOwned = new Set((linked ?? []).map((l) => l.google_event_id));
 
   const hit = events.find((e) => {
-    if (!e.id || e.id === ownGoogleId) return false;
+    if (!e.id || appOwned.has(e.id)) return false;
     if (opts.roomName) {
       const text = `${e.summary ?? ""} ${e.description ?? ""} ${e.location ?? ""}`;
       return text.includes(opts.roomName);
@@ -234,7 +252,7 @@ async function getVanConflict(vehicleId: string, startAt: string, endAt: string,
   if (excludeId) q = q.neq("id", excludeId);
   const { data } = await q.limit(1);
   if (!data?.length) {
-    const g = await getGoogleCalendarConflict("van", startAt, endAt, { ownBookingId: excludeId });
+    const g = await getGoogleCalendarConflict("van", startAt, endAt);
     return g ? { requester_name: g.requester_name, start_at: g.start_at, end_at: g.end_at, destination: g.title } : null;
   }
 
@@ -350,6 +368,9 @@ export async function createVanBooking(formData: FormData) {
 }
 
 export async function cancelVanBooking(id: string) {
+  const { data: row } = await createAdminClient().from("van_bookings").select("requester_id, status").eq("id", id).maybeSingle();
+  const auth = await authorizeEdit(row);
+  if ("error" in auth) return { error: auth.error };
   // Read google_event_id BEFORE cancelling (DB trigger deletes the row on update)
   await deleteVanFromGoogle(id);
 
@@ -466,7 +487,7 @@ async function getRoomConflict(roomId: string, startAt: string, endAt: string, e
   if (!data?.length) {
     const { data: room } = await supabase.from("rooms").select("name").eq("id", roomId).maybeSingle();
     if (!room?.name) return null;
-    const g = await getGoogleCalendarConflict("room", startAt, endAt, { ownBookingId: excludeId, roomName: room.name });
+    const g = await getGoogleCalendarConflict("room", startAt, endAt, { roomName: room.name });
     return g ? { requester_name: g.requester_name, start_at: g.start_at, end_at: g.end_at, title: g.title } : null;
   }
 
@@ -538,6 +559,9 @@ export async function createRoomBooking(formData: FormData) {
 }
 
 export async function cancelRoomBooking(id: string) {
+  const { data: row } = await createAdminClient().from("room_bookings").select("requester_id, status").eq("id", id).maybeSingle();
+  const auth = await authorizeEdit(row);
+  if ("error" in auth) return { error: auth.error };
   // Read google_event_id BEFORE cancelling (DB trigger deletes the row on update)
   await deleteRoomFromGoogle(id);
 
@@ -599,7 +623,7 @@ async function getCameraConflict(startAt: string, endAt: string, excludeId?: str
   if (excludeId) q = q.neq("id", excludeId);
   const { data } = await q.limit(1);
   if (!data?.length) {
-    const g = await getGoogleCalendarConflict("camera", startAt, endAt, { ownBookingId: excludeId });
+    const g = await getGoogleCalendarConflict("camera", startAt, endAt);
     return g ? { requester_name: g.requester_name, start_at: g.start_at, end_at: g.end_at, purpose: g.title } : null;
   }
 
@@ -664,6 +688,9 @@ export async function createCameraBooking(formData: FormData) {
 }
 
 export async function cancelCameraBooking(id: string) {
+  const { data: row } = await createAdminClient().from("camera_bookings").select("requester_id, status").eq("id", id).maybeSingle();
+  const auth = await authorizeEdit(row);
+  if ("error" in auth) return { error: auth.error };
   await deleteCameraFromGoogle(id);
 
   const supabase = await createClient();
@@ -724,13 +751,14 @@ export async function updateCameraBooking(id: string, formData: FormData) {
   return { ok: true };
 }
 
-export async function adminDeleteCameraBooking(id: string) {
-  const employee = await getCurrentEmployee();
-  if (!employee || !["admin", "hr"].includes(employee.role)) return { error: "unauthorized" };
+export async function deleteCameraBooking(id: string) {
+  const admin = createAdminClient();
+  const { data: row } = await admin.from("camera_bookings").select("requester_id, end_at").eq("id", id).maybeSingle();
+  const auth = await authorizeDelete(row);
+  if ("error" in auth) return { error: auth.error };
 
   await deleteCameraFromGoogle(id);
 
-  const admin = createAdminClient();
   const { error } = await admin.from("camera_bookings").delete().eq("id", id);
   if (error) return { error: error.message };
 
@@ -739,16 +767,17 @@ export async function adminDeleteCameraBooking(id: string) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Admin hard-delete (admin/hr only — bypasses status, removes record entirely)
+// Delete (removes the record entirely) — see authorizeDelete for who may
 // ─────────────────────────────────────────────────────────────────────────────
 
-export async function adminDeleteVanBooking(id: string) {
-  const employee = await getCurrentEmployee();
-  if (!employee || !["admin", "hr"].includes(employee.role)) return { error: "unauthorized" };
+export async function deleteVanBooking(id: string) {
+  const admin = createAdminClient();
+  const { data: row } = await admin.from("van_bookings").select("requester_id, end_at").eq("id", id).maybeSingle();
+  const auth = await authorizeDelete(row);
+  if ("error" in auth) return { error: auth.error };
 
   await deleteVanFromGoogle(id);
 
-  const admin = createAdminClient();
   await admin.from("van_passengers").delete().eq("booking_id", id);
   const { error } = await admin.from("van_bookings").delete().eq("id", id);
   if (error) return { error: error.message };
@@ -926,13 +955,14 @@ export async function generateRoomDoc(bookingId: string, sendEmail: boolean) {
   return { ok: true, url };
 }
 
-export async function adminDeleteRoomBooking(id: string) {
-  const employee = await getCurrentEmployee();
-  if (!employee || !["admin", "hr"].includes(employee.role)) return { error: "unauthorized" };
+export async function deleteRoomBooking(id: string) {
+  const admin = createAdminClient();
+  const { data: row } = await admin.from("room_bookings").select("requester_id, end_at").eq("id", id).maybeSingle();
+  const auth = await authorizeDelete(row);
+  if ("error" in auth) return { error: auth.error };
 
   await deleteRoomFromGoogle(id);
 
-  const admin = createAdminClient();
   const { error } = await admin.from("room_bookings").delete().eq("id", id);
   if (error) return { error: error.message };
 
