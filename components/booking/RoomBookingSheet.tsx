@@ -103,7 +103,16 @@ export function RoomBookingSheet({ open, onOpenChange, rooms, defaultRoomId, exi
     <Sheet open={open} onOpenChange={handleClose}>
       <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto rounded-t-2xl">
         <SheetHeader>
-          <SheetTitle>{existing ? "แก้ไขการจองห้องประชุม" : "จองห้องประชุม"}</SheetTitle>
+          {/* When opened from a room's own "จอง" button the room picker is
+              hidden, so name the room here — otherwise nothing on screen says
+              which room is being booked. */}
+          <SheetTitle>
+            {existing
+              ? "แก้ไขการจองห้องประชุม"
+              : defaultRoomId
+                ? `จอง${rooms.find((r) => r.id === defaultRoomId)?.name ?? "ห้องประชุม"}`
+                : "จองห้องประชุม"}
+          </SheetTitle>
         </SheetHeader>
 
         <div className="flex flex-col gap-4 px-4 pb-4">

@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { listEventsUpdatedSince, allDayRangeFromGoogle, type CalendarKey } from "@/lib/google-calendar";
+import { listEventsUpdatedSince, listEventsOverlapping, allDayRangeFromGoogle, type CalendarKey } from "@/lib/google-calendar";
+import { pushVanToGoogle, pushRoomToGoogle, pushCameraToGoogle } from "@/lib/booking-google";
+import { notify } from "@/lib/notify";
 import type { calendar_v3 } from "googleapis";
 import type { Database } from "@/lib/database.types";
 
@@ -19,7 +21,16 @@ const ORPHAN_DEFAULTS: Record<CalendarKey, { type: CalType }> = {
   holiday: { type: "meeting" },
 };
 
-const CALENDAR_KEYS: CalendarKey[] = ["van", "room", "camera", "holiday"];
+// Only the holiday/org calendar is edited directly in Google, so only it is
+// pulled. van/room/camera are app-managed (the old booking system that wrote
+// straight into them is closed): pulling them used to copy Google-side edits
+// onto our calendar rows — so the calendar page and the booking page could
+// show different times — and imported stray events as "bookings" that the
+// booking page never knew about. Those three are reconciled the other way
+// below (app → Google).
+const CALENDAR_KEYS: CalendarKey[] = ["holiday"];
+const BOOKING_KEYS = ["van", "room", "camera"] as const;
+type BookingKey = (typeof BOOKING_KEYS)[number];
 
 // Simple time-window pull (not a stored syncToken — agreed-simple approach,
 // see Phase 1 plan). Runs once daily (Vercel Hobby plan only allows daily
@@ -40,6 +51,106 @@ function parseGoogleEventTimes(event: calendar_v3.Schema$Event) {
   const startAt = event.start?.dateTime ?? new Date().toISOString();
   const endAt = event.end?.dateTime ?? startAt;
   return { startAt, endAt, allDay: false };
+}
+
+const LABEL: Record<BookingKey, string> = { van: "รถตู้", room: "ห้องประชุม", camera: "กล้อง" };
+const T = (iso: string) =>
+  new Date(iso).toLocaleString("th-TH", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Bangkok" });
+
+/**
+ * Make each Google booking calendar mirror the booking tables, for every
+ * booking that hasn't ended yet:
+ *  - booking with no Google event (a push failed, or the event was deleted in
+ *    Google) → create it;
+ *  - booking whose Google event shows a different time → NOT overwritten
+ *    automatically (someone changed it in Google on purpose, or it's a
+ *    leftover from the old system); admins are told once so a person decides;
+ *  - Google event with no booking behind it → admins are told once (the live
+ *    clash check already refuses bookings over it).
+ */
+async function reconcileBookingCalendars(supabase: ReturnType<typeof createAdminClient>) {
+  const nowIso = new Date().toISOString();
+  const untilIso = new Date(Date.now() + 400 * 86400000).toISOString();
+  const { data: rooms } = await supabase.from("rooms").select("id, name");
+  const roomName = new Map((rooms ?? []).map((r) => [r.id, r.name]));
+  const { data: admins } = await supabase.from("employees").select("id").eq("role", "admin").eq("status", "active");
+
+  const result: Record<string, { created: number; mismatched: number; orphans: number; googleUnavailable?: boolean }> = {};
+  const reports: { link: string; title: string; body: string }[] = [];
+
+  for (const key of BOOKING_KEYS) {
+    result[key] = { created: 0, mismatched: 0, orphans: 0 };
+    const events = await listEventsOverlapping(key, nowIso, untilIso, 2500);
+    if (events === null) {
+      result[key].googleUnavailable = true;
+      continue;
+    }
+    const gById = new Map(events.filter((e) => e.id).map((e) => [e.id!, e]));
+
+    type Row = { id: string; start_at: string; end_at: string; room_id?: string; title?: string | null; purpose?: string | null; destination?: string | null };
+    let rows: Row[] = [];
+    if (key === "van") {
+      const { data } = await supabase.from("van_bookings").select("id, start_at, end_at, destination").eq("status", "booked").gte("end_at", nowIso);
+      rows = data ?? [];
+    } else if (key === "room") {
+      const { data } = await supabase.from("room_bookings").select("id, start_at, end_at, room_id, title").eq("status", "booked").gte("end_at", nowIso);
+      rows = data ?? [];
+    } else {
+      const { data } = await supabase.from("camera_bookings").select("id, start_at, end_at, purpose").eq("status", "booked").gte("end_at", nowIso);
+      rows = data ?? [];
+    }
+
+    const { data: ces } = await supabase
+      .from("calendar_events")
+      .select("id, source_id, google_event_id")
+      .eq("source_module", key)
+      .not("google_event_id", "is", null);
+    const ceBySource = new Map((ces ?? []).map((c) => [c.source_id, c]));
+    const appOwned = new Set((ces ?? []).map((c) => c.google_event_id));
+
+    for (const r of rows) {
+      const ce = ceBySource.get(r.id);
+      const g = ce?.google_event_id ? gById.get(ce.google_event_id) : undefined;
+      if (!g) {
+        // Never pushed, or the Google event was deleted → (re)create it.
+        if (ce) await supabase.from("calendar_events").update({ google_event_id: null }).eq("id", ce.id);
+        if (key === "van") await pushVanToGoogle(r.id);
+        else if (key === "room") await pushRoomToGoogle(r.id, roomName.get(r.room_id ?? "") ?? null, r.title ?? null, r.start_at, r.end_at);
+        else await pushCameraToGoogle(r.id, r.purpose ?? null, r.start_at, r.end_at);
+        result[key].created++;
+        continue;
+      }
+      const gStart = Date.parse(g.start?.dateTime ?? `${g.start?.date}T00:00:00+07:00`);
+      const gEnd = Date.parse(g.end?.dateTime ?? `${g.end?.date}T00:00:00+07:00`);
+      if (gStart !== Date.parse(r.start_at) || gEnd !== Date.parse(r.end_at)) {
+        result[key].mismatched++;
+        reports.push({
+          link: `/booking?tab=${key}&check=${r.id}`,
+          title: `${LABEL[key]}: เวลาในระบบกับปฏิทิน Google ไม่ตรงกัน`,
+          body: `${r.destination ?? r.title ?? r.purpose ?? "การจอง"} — ในระบบ ${T(r.start_at)}–${T(r.end_at)} แต่ใน Google ${T(new Date(gStart).toISOString())}–${T(new Date(gEnd).toISOString())}. ถ้าเวลาในระบบถูก ให้กดแก้ไขแล้วบันทึกเพื่อส่งขึ้น Google ใหม่`,
+        });
+      }
+    }
+
+    for (const e of events) {
+      if (!e.id || appOwned.has(e.id)) continue;
+      result[key].orphans++;
+      const start = e.start?.dateTime ?? `${e.start?.date}T00:00:00+07:00`;
+      reports.push({
+        link: `/booking?tab=${key}&google=${e.id}`,
+        title: `ปฏิทิน Google ${LABEL[key]} มีรายการที่ไม่มีในระบบ`,
+        body: `"${e.summary ?? "(ไม่มีชื่อ)"}" ${T(start)} — ระบบจะไม่ให้จองทับช่วงนี้ ถ้าไม่ใช้แล้วให้ลบในปฏิทิน Google หรือจองในระบบแทน`,
+      });
+    }
+  }
+
+  // Tell admins once per item (same link = already told).
+  for (const rep of reports) {
+    const { count } = await supabase.from("notifications").select("id", { count: "exact", head: true }).eq("type", "calendar_mismatch").eq("link", rep.link);
+    if (count) continue;
+    for (const a of admins ?? []) await notify({ userId: a.id, type: "calendar_mismatch", title: rep.title, body: rep.body, link: rep.link });
+  }
+  return result;
 }
 
 export async function GET(request: NextRequest) {
@@ -124,5 +235,7 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({ ok: true, checked, inserted, updated, deleted, perCalendar });
+  const bookings = await reconcileBookingCalendars(supabase);
+
+  return NextResponse.json({ ok: true, checked, inserted, updated, deleted, perCalendar, bookings });
 }

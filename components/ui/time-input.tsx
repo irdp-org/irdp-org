@@ -20,14 +20,50 @@ function toDigits(v: string | undefined): string {
 }
 
 function display(digits: string): string {
-  return digits.length <= 2 ? digits : `${digits.slice(0, 2)}:${digits.slice(2, 4)}`;
+  if (digits.length <= 2) return digits;
+  // "830" reads as 8:30 while typing, not "83:0".
+  if (digits.length === 3 && Number(digits.slice(0, 2)) > 23) return `${digits[0]}:${digits.slice(1)}`;
+  return `${digits.slice(0, 2)}:${digits.slice(2, 4)}`;
 }
 
-function normalize(digits: string): string {
-  const hh = Math.min(23, parseInt(digits.slice(0, 2).padEnd(2, "0") || "0", 10));
-  const mm = Math.min(59, parseInt(digits.slice(2, 4).padEnd(2, "0") || "0", 10));
+/** Turn whatever digits were typed into HH:mm the way a person means it.
+ * The old version padded on the right, so "9" became "90" → 23:00 and "830"
+ * became "83"+"0" → 23:00 — a booking typed as 8:30 silently saved at 23:00.
+ *   "9"    → 09:00      "18"  → 18:00      "83" → 08:30 (not a valid hour)
+ *   "830"  → 08:30      "130" → 13:00      "1330"→ 13:30 */
+export function normalizeTimeDigits(digits: string): string {
+  const d = digits.replace(/\D/g, "").slice(0, 4);
+  let hh = 0;
+  let mm = 0;
+  if (d.length === 1) {
+    hh = Number(d);
+  } else if (d.length === 2) {
+    const n = Number(d);
+    if (n <= 23) hh = n;
+    else {
+      hh = Number(d[0]);
+      mm = Number(d[1]) * 10;
+    }
+  } else if (d.length === 3) {
+    // Match what the field shows while typing: "130" shows "13:0" → 13:00,
+    // "830" shows "8:30" → 08:30.
+    if (Number(d.slice(0, 2)) <= 23) {
+      hh = Number(d.slice(0, 2));
+      mm = Number(d[2]) * 10;
+    } else {
+      hh = Number(d[0]);
+      mm = Number(d.slice(1));
+    }
+  } else if (d.length === 4) {
+    hh = Number(d.slice(0, 2));
+    mm = Number(d.slice(2));
+  }
+  hh = Math.min(23, hh);
+  mm = Math.min(59, mm);
   return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
 }
+
+const normalize = normalizeTimeDigits;
 
 export function TimeInput({ value, defaultValue, onChange, onBlur, ref, ...props }: Props) {
   const isControlled = value !== undefined;

@@ -150,19 +150,27 @@ export async function deleteEvent(key: CalendarKey, googleEventId: string): Prom
 export async function listEventsOverlapping(
   key: CalendarKey,
   startISO: string,
-  endISO: string
+  endISO: string,
+  maxResults = 50
 ): Promise<calendar_v3.Schema$Event[] | null> {
   try {
-    const res = await getClient().events.list({
-      calendarId: calendarId(key),
-      // Google: timeMin bounds the event END, timeMax bounds the event START,
-      // so this returns exactly the events that overlap the window.
-      timeMin: startISO,
-      timeMax: endISO,
-      singleEvents: true,
-      maxResults: 50,
-    });
-    return (res.data.items ?? []).filter((e) => e.status !== "cancelled");
+    const items: calendar_v3.Schema$Event[] = [];
+    let pageToken: string | undefined;
+    do {
+      const res = await getClient().events.list({
+        calendarId: calendarId(key),
+        // Google: timeMin bounds the event END, timeMax bounds the event START,
+        // so this returns exactly the events that overlap the window.
+        timeMin: startISO,
+        timeMax: endISO,
+        singleEvents: true,
+        maxResults: Math.min(maxResults, 2500),
+        pageToken,
+      });
+      items.push(...(res.data.items ?? []));
+      pageToken = items.length < maxResults ? res.data.nextPageToken ?? undefined : undefined;
+    } while (pageToken);
+    return items.filter((e) => e.status !== "cancelled");
   } catch (err) {
     console.error(`[google-calendar] listEventsOverlapping (${key}) failed`, err);
     return null;

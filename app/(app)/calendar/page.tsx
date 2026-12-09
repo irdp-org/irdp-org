@@ -48,18 +48,20 @@ export default async function CalendarPage({
     .order("start_at", { ascending: true });
 
   // Lets the employee subscribe to the org's Google Calendars from their own
-  // phone in one click — van/room/camera bookings and holiday/meeting/merit/
-  // activity events each live on their own separate Google Calendar (not
-  // leave, which stays in-app only on purpose), so this opens all of them.
-  const GOOGLE_CALENDAR_IDS = [
-    process.env.GOOGLE_CALENDAR_ID_VAN,
-    process.env.GOOGLE_CALENDAR_ID_ROOM,
-    process.env.GOOGLE_CALENDAR_ID_CAMERA,
-    process.env.GOOGLE_CALENDAR_ID_HOLIDAY,
-  ].filter((id): id is string => Boolean(id));
-  const googleSubscribeUrls = [...new Set(GOOGLE_CALENDAR_IDS)].map(
-    (id) => `https://calendar.google.com/calendar/u/0/r?cid=${encodeURIComponent(id)}`
-  );
+  // phone — van/room/camera bookings and holiday/meeting/merit/activity events
+  // each live on their own Google Calendar (leave stays in-app on purpose).
+  // One link per calendar: browsers only allow one new window per tap, so a
+  // single button that opened all four only ever added the first one.
+  const googleCalendars = (
+    [
+      { label: "จองรถตู้", id: process.env.GOOGLE_CALENDAR_ID_VAN },
+      { label: "จองห้องประชุม", id: process.env.GOOGLE_CALENDAR_ID_ROOM },
+      { label: "จองกล้อง", id: process.env.GOOGLE_CALENDAR_ID_CAMERA },
+      { label: "วันหยุด / กิจกรรมองค์กร", id: process.env.GOOGLE_CALENDAR_ID_HOLIDAY },
+    ].filter((c): c is { label: string; id: string } => Boolean(c.id))
+  )
+    .filter((c, i, all) => all.findIndex((x) => x.id === c.id) === i)
+    .map((c) => ({ label: c.label, url: `https://calendar.google.com/calendar/u/0/r?cid=${encodeURIComponent(c.id)}` }));
 
   return (
     <div>
@@ -70,7 +72,7 @@ export default async function CalendarPage({
           events={events ?? []}
           activities={activities ?? []}
           canManage={canEdit(employee.role)}
-          googleSubscribeUrls={googleSubscribeUrls}
+          googleCalendars={googleCalendars}
         />
       </div>
     </div>

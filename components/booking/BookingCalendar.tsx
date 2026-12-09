@@ -127,13 +127,22 @@ export function BookingCalendar({ events, vehicleId, employees, rooms, currentEm
   const gridEnd = endOfWeek(endOfMonth(month), { weekStartsOn: 1 });
   const days = eachDayOfInterval({ start: gridStart, end: gridEnd });
 
-  // Bucket events by Bangkok day
+  // Bucket events into EVERY Bangkok day they cover — a booking from 18 Jan
+  // 08:00 to 19 Jan 16:00 has to show on the 19th too, or that day looks free
+  // when it isn't. An end of exactly 00:00 doesn't spill into the next day.
   const byDay = new Map<string, BookingEvent[]>();
   for (const ev of events) {
-    const k = dayKey(ev.start_at);
-    const list = byDay.get(k) ?? [];
-    list.push(ev);
-    byDay.set(k, list);
+    const first = dayKey(ev.start_at);
+    const last = dayKey(new Date(Date.parse(ev.end_at) - 1).toISOString());
+    let k = first;
+    for (let i = 0; i < 62 && k <= last; i++) {
+      const list = byDay.get(k) ?? [];
+      list.push(ev);
+      byDay.set(k, list);
+      const next = new Date(`${k}T12:00:00Z`);
+      next.setUTCDate(next.getUTCDate() + 1);
+      k = next.toISOString().slice(0, 10);
+    }
   }
 
   const selectedEvents = selectedDay
