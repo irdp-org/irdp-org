@@ -38,7 +38,7 @@ export default async function NotificationsPage() {
                     )}
                   >
                     <span>{n.title}</span>
-                    {n.body && <span className="text-xs text-muted-foreground">{n.body}</span>}
+                    {n.body && <span className="whitespace-pre-line text-xs text-muted-foreground">{n.body}</span>}
                   </button>
                 </form>
               </li>
