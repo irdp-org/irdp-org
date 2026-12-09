@@ -833,6 +833,9 @@ export interface Database {
           name: string;
           unit: string | null;
           quantity_on_hand: number;
+          category: string | null;
+          spec: string | null;
+          supplier: string | null;
           created_by: string | null;
           created_at: string;
           updated_at: string;
@@ -842,6 +845,9 @@ export interface Database {
           name: string;
           unit?: string | null;
           quantity_on_hand?: number;
+          category?: string | null;
+          spec?: string | null;
+          supplier?: string | null;
           created_by?: string | null;
         }
       >;
@@ -858,6 +864,14 @@ export interface Database {
           vendor: string | null;
           purchase_date: string | null;
           project: string | null;
+          unit_price: number | null;
+          ref_doc_no: string | null;
+          accounting_ref: string | null;
+          job_code: string | null;
+          recipient_id: string | null;
+          attachment_url: string | null;
+          attachment_drive_id: string | null;
+          attachment_name: string | null;
           created_at: string;
         },
         {
@@ -872,6 +886,14 @@ export interface Database {
           vendor?: string | null;
           purchase_date?: string | null;
           project?: string | null;
+          unit_price?: number | null;
+          ref_doc_no?: string | null;
+          accounting_ref?: string | null;
+          job_code?: string | null;
+          recipient_id?: string | null;
+          attachment_url?: string | null;
+          attachment_drive_id?: string | null;
+          attachment_name?: string | null;
         }
       >;
       assets: TableShape<{
@@ -1192,6 +1214,14 @@ export interface Database {
           p_vendor?: string | null;
           p_purchase_date?: string | null;
           p_project?: string | null;
+          p_unit_price?: number | null;
+          p_ref_doc_no?: string | null;
+          p_accounting_ref?: string | null;
+          p_job_code?: string | null;
+          p_recipient_id?: string | null;
+          p_attachment_url?: string | null;
+          p_attachment_drive_id?: string | null;
+          p_attachment_name?: string | null;
         };
         Returns: number;
       };

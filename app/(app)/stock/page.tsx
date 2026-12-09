@@ -35,24 +35,28 @@ export default async function StockPage() {
   // just so the empty state reads correctly rather than looking like "no
   // items yet" for someone who simply isn't allowed on this page.
   const [{ data: items }, { data: txRows }] = await Promise.all([
-    supabase.from("stock_items").select("id, name, unit, quantity_on_hand, created_at").order("name"),
+    supabase.from("stock_items").select("id, name, unit, quantity_on_hand, category, spec, supplier, created_at").order("name"),
     supabase
       .from("stock_transactions")
-      .select("id, item_id, employee_id, delta, remaining_after, note, kind, total_price, vendor, purchase_date, project, created_at")
+      .select("id, item_id, employee_id, delta, remaining_after, note, kind, total_price, vendor, purchase_date, project, unit_price, ref_doc_no, accounting_ref, job_code, recipient_id, attachment_url, attachment_name, created_at")
       .order("created_at", { ascending: false })
       .limit(2000),
   ]);
 
-  const employeeIds = [...new Set((txRows ?? []).map((t) => t.employee_id))];
-  const { data: people } = employeeIds.length
-    ? await supabase.from("employee_directory").select("id, full_name").in("id", employeeIds)
-    : { data: [] };
+  // Everyone (active or not) for names in the history; active ones for the
+  // "รับ/จ่ายให้" picker when withdrawing.
+  const { data: people } = await supabase.from("employee_directory").select("id, full_name, status").order("full_name");
   const nameById = new Map((people ?? []).map((p) => [p.id, p.full_name]));
+  const employeeOptions = (people ?? []).filter((p) => p.status === "active").map((p) => ({ id: p.id, full_name: p.full_name }));
 
   const txByItem = new Map<string, StockTxRow[]>();
   for (const t of txRows ?? []) {
     const list = txByItem.get(t.item_id) ?? [];
-    list.push({ ...t, employee_name: nameById.get(t.employee_id) ?? "—" });
+    list.push({
+      ...t,
+      employee_name: nameById.get(t.employee_id) ?? "—",
+      recipient_name: t.recipient_id ? nameById.get(t.recipient_id) ?? null : null,
+    });
     txByItem.set(t.item_id, list);
   }
 
@@ -65,7 +69,13 @@ export default async function StockPage() {
     <div>
       <PageHeader title="จัดการสต๊อค" description="สำหรับฝ่ายฝึกอบรม วิจัยและพัฒนา และบัญชี (ธุรการ)" />
       <div className="px-4 md:px-6">
-        <StockClient items={itemRows} currentEmployeeName={employee.full_name} canDelete={employee.role === "admin"} />
+        <StockClient
+          items={itemRows}
+          currentEmployeeId={employee.id}
+          currentEmployeeName={employee.full_name}
+          employees={employeeOptions}
+          canDelete={employee.role === "admin"}
+        />
       </div>
     </div>
   );
