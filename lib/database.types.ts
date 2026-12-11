@@ -70,6 +70,17 @@ export type QmsDarStep = {
     reason: string;
     delegated_at: string;
   } | null;
+  // Set only when DCC/admin signed this step for the assignee during the
+  // system test phase (see DAR_ALLOW_ON_BEHALF in lib/qms-dar.ts). The step
+  // still names the person who was supposed to sign; this records who
+  // actually pressed the button and why, so the record never reads as if the
+  // assignee did it themselves.
+  on_behalf?: {
+    by_employee_id: string;
+    by_name_snapshot: string;
+    reason: string;
+    at: string;
+  } | null;
 };
 
 type TableShape<Row, Insert = Partial<Row>, Update = Partial<Row>> = {

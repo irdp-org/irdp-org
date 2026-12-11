@@ -21,11 +21,13 @@ export default async function QmsDarPage() {
     isDcc = !!data;
   }
 
-  const { data: dars } = await supabase
+  const { data: dars, error: darsError } = await supabase
     .from("qms_dar")
     .select("id, dar_no, action_type, doc_code, title, status, current_step, steps, created_by, created_at")
     .order("created_at", { ascending: false })
     .limit(200);
+  // A failed query used to look exactly like "no requests" (see 0072) — say so.
+  if (darsError) console.error("[qms-dar] list failed", darsError);
 
   const creatorIds = [...new Set((dars ?? []).map((d) => d.created_by))];
   const { data: creators } = creatorIds.length ? await admin.from("employees").select("id, full_name").in("id", creatorIds) : { data: [] };
@@ -64,6 +66,11 @@ export default async function QmsDarPage() {
         description="สายอนุมัติ: ผู้จัดทำ → ผู้ทบทวน → ผู้อนุมัติ → DCC ตรวจ → QMR"
       />
       <div className="px-4 md:px-6">
+        {darsError && (
+          <p className="mb-3 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
+            โหลดรายการไม่สำเร็จ (ไม่ใช่ว่าไม่มีคำขอ) — แจ้งผู้ดูแลระบบ: {darsError.message}
+          </p>
+        )}
         <DarListClient
           rows={rows}
           currentEmployeeId={employee.id}

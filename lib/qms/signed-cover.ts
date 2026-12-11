@@ -247,6 +247,11 @@ export async function buildSignedCoverAndMerge(params: {
         ? new Date(step.acted_at).toLocaleDateString("th-TH", { year: "numeric", month: "short", day: "numeric" })
         : "-";
       svgParts.push(`<text x="${centerX}" y="${bodyTop + 108}" font-family="${FONT_FAMILY}" font-size="10" fill="${GRAY_TEXT}" text-anchor="middle">${esc(`วันที่: ${dateText}`)}</text>`);
+      // Test-phase sign-off done by DCC for the assignee: say so on the page
+      // itself, so the published PDF never reads as if they signed in person.
+      if (step.on_behalf) {
+        svgParts.push(`<text x="${centerX}" y="${bodyTop + 123}" font-family="${FONT_FAMILY}" font-size="8" fill="#b45309" text-anchor="middle">${esc(`(ลงนามแทนโดย ${step.on_behalf.by_name_snapshot})`)}</text>`);
+      }
     } else {
       svgParts.push(`<text x="${centerX}" y="${bodyTop + bodyH / 2}" font-family="${FONT_FAMILY}" font-size="11" fill="${GRAY_TEXT}" text-anchor="middle">-</text>`);
     }

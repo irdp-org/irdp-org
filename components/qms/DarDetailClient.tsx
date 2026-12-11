@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { actOnDarStep, publishDar, delegateDarStep, deleteDar } from "@/app/(app)/qms/dar/actions";
+import { actOnDarStep, actOnDarStepOnBehalf, publishDar, delegateDarStep, deleteDar } from "@/app/(app)/qms/dar/actions";
 import { DOC_TYPE_CODE_LABEL, DAR_STATUS_LABEL, STEP_ROLE_LABEL, stepRoleLabels } from "@/lib/qms-dar";
 import type { QmsDarStep } from "@/lib/database.types";
 import { cn } from "@/lib/utils";
@@ -42,6 +42,7 @@ const CONFIDENTIALITY_LABEL: Record<string, string> = {
 export function DarDetailClient({
   dar,
   canAct,
+  canActOnBehalf,
   canPublish,
   canDelegate,
   canDelete,
@@ -50,6 +51,7 @@ export function DarDetailClient({
 }: {
   dar: DarDetail;
   canAct: boolean;
+  canActOnBehalf: boolean;
   canPublish: boolean;
   canDelegate: boolean;
   canDelete: boolean;
@@ -58,6 +60,7 @@ export function DarDetailClient({
 }) {
   const router = useRouter();
   const [note, setNote] = useState("");
+  const [behalfReason, setBehalfReason] = useState("ช่วงทดสอบระบบ — ผู้บริหารไม่สะดวกเข้าระบบ");
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [delegateOpen, setDelegateOpen] = useState(false);
@@ -72,6 +75,18 @@ export function DarDetailClient({
         return;
       }
       setNote("");
+      router.refresh();
+    });
+  }
+
+  function actOnBehalf() {
+    setError(null);
+    startTransition(async () => {
+      const res = await actOnDarStepOnBehalf(dar.id, behalfReason);
+      if (res?.error) {
+        setError(res.error);
+        return;
+      }
       router.refresh();
     });
   }
@@ -189,6 +204,13 @@ export function DarDetailClient({
                     {step.delegation.reason ? ` — ${step.delegation.reason}` : ""}
                   </p>
                 )}
+                {step.on_behalf && (
+                  <p className="mt-0.5 flex items-center gap-1 text-xs text-amber-700">
+                    <UserCog className="h-3 w-3" />
+                    อนุมัติแทนโดย {step.on_behalf.by_name_snapshot}
+                    {step.on_behalf.reason ? ` — ${step.on_behalf.reason}` : ""}
+                  </p>
+                )}
                 {step.acted_at && (
                   <p className="text-xs text-muted-foreground">
                     {step.status === "rejected" ? "ตีกลับเมื่อ " : "ลงนามเมื่อ "}
@@ -236,6 +258,23 @@ export function DarDetailClient({
         </div>
       )}
 
+      {canActOnBehalf && (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4">
+          <h3 className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-foreground">
+            <UserCog className="h-4 w-4" /> อนุมัติแทน (ช่วงทดสอบระบบ)
+          </h3>
+          <p className="mb-2 text-xs text-muted-foreground">
+            ขั้นนี้รออยู่ที่ <span className="font-medium text-foreground">{dar.steps[dar.steps.findIndex((s) => s.status === "current")]?.full_name_snapshot}</span>
+            {" "}— DCC กดแทนได้ในช่วงทดสอบ ระบบใช้ลายเซ็นในโปรไฟล์ของเขา แต่จะบันทึกและแสดงไว้ทั้งบนหน้านี้และบนหน้ารับรองการอนุมัติว่าลงนามแทนโดยใคร
+          </p>
+          <Textarea value={behalfReason} onChange={(e) => setBehalfReason(e.target.value)} placeholder="เหตุผล" rows={2} />
+          {error && !canAct && <p className="mt-2 text-sm text-danger">{error}</p>}
+          <Button type="button" className="mt-3" disabled={isPending} onClick={actOnBehalf}>
+            {isPending ? "กำลังบันทึก..." : "อนุมัติแทน"}
+          </Button>
+        </div>
+      )}
+
       {canPublish && (
         <div className="rounded-2xl border border-success/30 bg-success/5 p-4">
           <h3 className="mb-2 text-sm font-semibold text-foreground">อนุมัติครบทุกขั้นแล้ว</h3>
@@ -250,7 +289,7 @@ export function DarDetailClient({
         </div>
       )}
 
-      {!canAct && !canPublish && dar.status === "pending" && (
+      {!canAct && !canActOnBehalf && !canPublish && dar.status === "pending" && (
         <p className="text-sm text-muted-foreground">รอ{STEP_ROLE_LABEL[dar.steps[dar.steps.findIndex((s) => s.status === "current")]?.roles[0] ?? "author"]}ดำเนินการ</p>
       )}
     </div>

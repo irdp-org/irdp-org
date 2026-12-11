@@ -5,6 +5,7 @@ import { getCurrentEmployee } from "@/lib/auth";
 import { isAdmin } from "@/lib/rbac";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { DarDetailClient } from "@/components/qms/DarDetailClient";
+import { DAR_ALLOW_ON_BEHALF } from "@/lib/qms-dar";
 import type { QmsDarStep } from "@/lib/database.types";
 
 export const dynamic = "force-dynamic";
@@ -39,6 +40,9 @@ export default async function QmsDarDetailPage({ params }: { params: Promise<{ i
   // first step is already approved and it's actually their later turn.
   const currentStep = steps[dar.current_step];
   const canAct = dar.status === "pending" && currentStep?.status === "current" && currentStep?.employee_id === employee.id;
+  // Test-phase only (DAR_ALLOW_ON_BEHALF): DCC/admin may sign for whoever's turn it is.
+  const canActOnBehalf =
+    DAR_ALLOW_ON_BEHALF && isDcc && dar.status === "pending" && currentStep?.status === "current" && currentStep?.employee_id !== employee.id;
 
   return (
     <div>
@@ -65,6 +69,7 @@ export default async function QmsDarDetailPage({ params }: { params: Promise<{ i
             created_at: dar.created_at,
           }}
           canAct={canAct}
+          canActOnBehalf={canActOnBehalf}
           canPublish={isDcc && dar.status === "approved" && !dar.resulting_document_id}
           canDelegate={isDcc && dar.status === "pending"}
           canDelete={isAdmin(employee.role)}

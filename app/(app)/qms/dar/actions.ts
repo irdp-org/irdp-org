@@ -1,13 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee, type Employee } from "@/lib/auth";
 import { isAdmin } from "@/lib/rbac";
 import { notify } from "@/lib/notify";
 import { getOrCreatePath, uploadToDrive, downloadFromDrive, upsertStaffShortcut, removeStaffShortcut } from "@/lib/google-drive";
-import { buildDarSteps, resetDarSteps, stepRoleLabels } from "@/lib/qms-dar";
+import { buildDarSteps, resetDarSteps, stepRoleLabels, DAR_ALLOW_ON_BEHALF } from "@/lib/qms-dar";
 import { buildSignedCoverAndMerge } from "@/lib/qms/signed-cover";
 import type { QmsDarStep, QmsDocTypeCodeT, QmsDocTypeT } from "@/lib/database.types";
 
@@ -163,13 +162,86 @@ async function notifyCurrentStep(darId: string, steps: QmsDarStep[], docCode: st
   });
 }
 
+/**
+ * Marks the DAR's current step approved, advances (or completes) the chain
+ * and notifies whoever is next. Shared by the normal "my turn" approval and
+ * the test-phase on-behalf approval so both write the same record shape.
+ */
+async function approveCurrentStep(params: {
+  darId: string;
+  dar: { current_step: number; doc_code: string; title: string; created_by: string };
+  steps: QmsDarStep[];
+  signatureUrl: string;
+  note: string | null;
+  onBehalf?: QmsDarStep["on_behalf"];
+}): Promise<{ error?: string }> {
+  const { darId, dar, steps, signatureUrl, note, onBehalf } = params;
+  const admin = createAdminClient();
+
+  const nextSteps = [...steps];
+  nextSteps[dar.current_step] = {
+    ...steps[dar.current_step],
+    status: "approved",
+    acted_at: new Date().toISOString(),
+    note,
+    signature_url_snapshot: signatureUrl,
+    ...(onBehalf ? { on_behalf: onBehalf } : {}),
+  };
+
+  const nextIndex = dar.current_step + 1;
+  const isLast = nextIndex >= nextSteps.length;
+  if (!isLast) nextSteps[nextIndex] = { ...nextSteps[nextIndex], status: "current" };
+
+  let darNo: string | null = null;
+  if (isLast) {
+    const year = new Date().getFullYear() + 543;
+    const { count } = await admin
+      .from("qms_dar")
+      .select("id", { count: "exact", head: true })
+      .not("dar_no", "is", null)
+      .like("dar_no", `DAR-${year}-%`);
+    darNo = `DAR-${year}-${String((count ?? 0) + 1).padStart(4, "0")}`;
+  }
+
+  const { error } = await admin
+    .from("qms_dar")
+    .update({
+      steps: nextSteps,
+      current_step: nextIndex,
+      status: isLast ? "approved" : "pending",
+      dar_no: darNo,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", darId);
+  if (error) return { error: error.message };
+
+  if (isLast) {
+    await notify({
+      userId: dar.created_by,
+      type: "qms_dar_approved",
+      title: `อนุมัติครบแล้ว พร้อมประกาศใช้: ${dar.doc_code}`,
+      body: title_or_empty(dar.title),
+      link: `/qms/dar/${darId}`,
+    });
+  } else {
+    await notifyCurrentStep(darId, nextSteps, dar.doc_code, dar.title);
+  }
+
+  revalidatePath("/qms/dar");
+  revalidatePath(`/qms/dar/${darId}`);
+  return {};
+}
+
 export async function actOnDarStep(darId: string, action: "approve" | "reject", note: string) {
   try {
     const employee = await getCurrentEmployee();
     if (!employee) return { error: "unauthorized" };
 
-    const supabase = await createClient();
-    const { data: dar } = await supabase.from("qms_dar").select("*").eq("id", darId).single();
+    // Read with the service client: whose turn it is gets checked right below
+    // (step.employee_id === employee.id), so RLS adds nothing here — and an
+    // RLS failure used to surface as a misleading "ไม่พบคำขอ" (see 0072).
+    const admin = createAdminClient();
+    const { data: dar } = await admin.from("qms_dar").select("*").eq("id", darId).single();
     if (!dar) return { error: "ไม่พบคำขอ" };
     if (dar.status !== "pending") return { error: "คำขอนี้ไม่ได้อยู่ระหว่างรออนุมัติแล้ว" };
 
@@ -177,8 +249,6 @@ export async function actOnDarStep(darId: string, action: "approve" | "reject", 
     const step = steps[dar.current_step];
     if (!step || step.employee_id !== employee.id) return { error: "ยังไม่ถึงคิวของคุณ" };
     if (step.status !== "current") return { error: "ขั้นนี้ไม่ได้อยู่ระหว่างรออนุมัติ" };
-
-    const admin = createAdminClient();
 
     if (action === "reject") {
       if (!note.trim()) return { error: "กรุณาระบุเหตุผลที่ตีกลับ" };
@@ -203,60 +273,64 @@ export async function actOnDarStep(darId: string, action: "approve" | "reject", 
 
     if (!employee.signature_url) return { error: "กรุณาตั้งลายเซ็นในโปรไฟล์ของคุณก่อนอนุมัติ" };
 
-    const nextSteps = [...steps];
-    nextSteps[dar.current_step] = {
-      ...step,
-      status: "approved",
-      acted_at: new Date().toISOString(),
+    const result = await approveCurrentStep({
+      darId,
+      dar,
+      steps,
+      signatureUrl: employee.signature_url,
       note: note || null,
-      signature_url_snapshot: employee.signature_url,
-    };
-
-    const nextIndex = dar.current_step + 1;
-    const isLast = nextIndex >= nextSteps.length;
-    if (!isLast) nextSteps[nextIndex] = { ...nextSteps[nextIndex], status: "current" };
-
-    let darNo: string | null = null;
-    if (isLast) {
-      const year = new Date().getFullYear() + 543;
-      const { count } = await admin
-        .from("qms_dar")
-        .select("id", { count: "exact", head: true })
-        .not("dar_no", "is", null)
-        .like("dar_no", `DAR-${year}-%`);
-      darNo = `DAR-${year}-${String((count ?? 0) + 1).padStart(4, "0")}`;
-    }
-
-    const { error } = await admin
-      .from("qms_dar")
-      .update({
-        steps: nextSteps,
-        current_step: nextIndex,
-        status: isLast ? "approved" : "pending",
-        dar_no: darNo,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", darId);
-    if (error) return { error: error.message };
-
-    if (isLast) {
-      await notify({
-        userId: dar.created_by,
-        type: "qms_dar_approved",
-        title: `อนุมัติครบแล้ว พร้อมประกาศใช้: ${dar.doc_code}`,
-        body: title_or_empty(dar.title),
-        link: `/qms/dar/${darId}`,
-      });
-    } else {
-      await notifyCurrentStep(darId, nextSteps, dar.doc_code, dar.title);
-    }
-
-    revalidatePath("/qms/dar");
-    revalidatePath(`/qms/dar/${darId}`);
+    });
+    if (result.error) return { error: result.error };
     return { ok: true };
   } catch (err) {
     console.error("[qms-dar] act failed", err);
     return { error: "ดำเนินการไม่สำเร็จ" };
+  }
+}
+
+/**
+ * ช่วงทดสอบระบบ: DCC/แอดมินอนุมัติแทนผู้ที่ถึงคิว (ดู DAR_ALLOW_ON_BEHALF).
+ * ใช้ลายเซ็นตัวอย่างในโปรไฟล์ของผู้ที่ถึงคิว แต่บันทึก on_behalf (ใคร/ทำไม/เมื่อไร)
+ * ไว้ในขั้นนั้น เพื่อไม่ให้ดูเหมือนเจ้าตัวลงนามเอง — ใช้กับการอนุมัติเท่านั้น
+ * ตีกลับต้องเป็นเจ้าตัวเสมอ
+ */
+export async function actOnDarStepOnBehalf(darId: string, reason: string) {
+  try {
+    if (!DAR_ALLOW_ON_BEHALF) return { error: "ปิดการอนุมัติแทนแล้ว (ระบบเริ่มใช้งานจริง)" };
+    const dcc = await assertDcc();
+    if (!reason.trim()) return { error: "กรุณาระบุเหตุผลที่อนุมัติแทน" };
+
+    const admin = createAdminClient();
+    const { data: dar } = await admin.from("qms_dar").select("*").eq("id", darId).single();
+    if (!dar) return { error: "ไม่พบคำขอ" };
+    if (dar.status !== "pending") return { error: "คำขอนี้ไม่ได้อยู่ระหว่างรออนุมัติแล้ว" };
+
+    const steps = dar.steps as QmsDarStep[];
+    const step = steps[dar.current_step];
+    if (!step || step.status !== "current") return { error: "ขั้นนี้ไม่ได้อยู่ระหว่างรออนุมัติ" };
+    if (step.employee_id === dcc.id) return { error: "ขั้นนี้เป็นของคุณเอง กดอนุมัติตามปกติได้เลย" };
+
+    const { data: assignee } = await admin.from("employees").select("signature_url").eq("id", step.employee_id).single();
+    if (!assignee?.signature_url) return { error: `${step.full_name_snapshot} ยังไม่ได้ตั้งลายเซ็นในโปรไฟล์` };
+
+    const result = await approveCurrentStep({
+      darId,
+      dar,
+      steps,
+      signatureUrl: assignee.signature_url,
+      note: null,
+      onBehalf: {
+        by_employee_id: dcc.id,
+        by_name_snapshot: dcc.full_name,
+        reason: reason.trim(),
+        at: new Date().toISOString(),
+      },
+    });
+    if (result.error) return { error: result.error };
+    return { ok: true };
+  } catch (err) {
+    console.error("[qms-dar] act on behalf failed", err);
+    return { error: err instanceof Error && err.message === "ไม่มีสิทธิ์ (ต้องเป็น DCC)" ? err.message : "ดำเนินการไม่สำเร็จ" };
   }
 }
 
@@ -460,11 +534,13 @@ export async function deleteDar(darId: string) {
 
 /**
  * DCC reassigns the DAR's *current* step to a stand-in (e.g. the original
- * person is on leave) instead of admin silently approving on their behalf.
- * Keeps the original assignee, who delegated it, and why on the step record
- * — the stand-in still has to actually open the file and click approve
- * themselves, so this changes *who's asked*, not the fact that someone has
- * to look at the document before it's signed off.
+ * person is on leave). Keeps the original assignee, who delegated it, and why
+ * on the step record — the stand-in still has to open the file and click
+ * approve themselves, so this changes *who's asked*, not who signs.
+ *
+ * This is the route for real use. During the system test phase DCC/admin may
+ * instead sign directly for the assignee via actOnDarStepOnBehalf (gated by
+ * DAR_ALLOW_ON_BEHALF in lib/qms-dar.ts) — that no longer needs a stand-in.
  */
 export async function delegateDarStep(darId: string, newEmployeeId: string, reason: string) {
   try {
