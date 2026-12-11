@@ -2,10 +2,10 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentEmployee } from "@/lib/auth";
 import { PageHeader } from "@/components/shell/PageHeader";
-import { LEAVE_LABELS_TH, LEAVE_STATUS_LABELS_TH } from "@/lib/leave";
+import { LEAVE_LABELS_TH, LEAVE_STATUS_LABELS_TH, formatLeaveAmount } from "@/lib/leave";
 import { FIELD_TYPE_LABELS_TH, FIELD_STATUS_LABELS_TH } from "@/lib/ot";
 import { TimelineClient, type TimelineDay, type TimelineEntry } from "@/components/reports/TimelineClient";
-import { bkkTimeHHMM } from "@/lib/format-th";
+import { bkkDateKey, bkkTimeHHMM, formatThaiDate } from "@/lib/format-th";
 
 const ALLOWED = ["hr", "admin", "exec", "dept_head"];
 
@@ -98,12 +98,15 @@ export default async function TimelinePage({
   }
 
   for (const l of leaveRows ?? []) {
-    const date = l.start_at.slice(0, 10);
+    const date = bkkDateKey(l.start_at);
+    const endDate = bkkDateKey(l.end_at);
+    // Multi-day leave sits on its first day; say where it ends.
+    const range = endDate !== date ? ` (ถึง ${formatThaiDate(new Date(`${endDate}T00:00:00`), { day: "numeric", month: "short" })})` : "";
     push(date, {
       kind: "leave",
-      label: LEAVE_LABELS_TH[l.leave_code],
+      label: `${LEAVE_LABELS_TH[l.leave_code]}${range}`,
       detail: l.reason,
-      time: `${l.hours} ชม.`,
+      time: formatLeaveAmount(l.hours),
       status: LEAVE_STATUS_LABELS_TH[l.status],
     });
   }

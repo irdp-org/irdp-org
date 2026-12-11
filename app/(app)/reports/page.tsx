@@ -5,11 +5,11 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentEmployee } from "@/lib/auth";
 import { getSignedUrl, getSignedCheckinPhotoUrl } from "@/lib/storage";
 import { PageHeader } from "@/components/shell/PageHeader";
-import { LEAVE_LABELS_TH, LEAVE_STATUS_LABELS_TH } from "@/lib/leave";
+import { LEAVE_LABELS_TH, LEAVE_STATUS_LABELS_TH, formatLeaveAmount } from "@/lib/leave";
 import { FIELD_TYPE_LABELS_TH, FIELD_STATUS_LABELS_TH } from "@/lib/ot";
 import { ReportClient, type ReportData } from "@/components/reports/ReportClient";
 import { ReportTable, type ReportRow } from "@/components/reports/ReportTable";
-import { bkkTimeHHMM } from "@/lib/format-th";
+import { bkkDateKey, bkkTimeHHMM } from "@/lib/format-th";
 
 const ALLOWED = ["hr", "admin", "exec", "dept_head"];
 
@@ -190,10 +190,11 @@ export default async function ReportsPage({
       typeLabel: LEAVE_LABELS_TH[r.leave_code],
       employeeName: nameOf(r.employee_id),
       deptName: deptOf(r.employee_id),
-      date: r.start_at.slice(0, 10),
+      date: bkkDateKey(r.start_at),
+      endDate: bkkDateKey(r.end_at),
       startTime: timeLabel(r.start_at),
       endTime: timeLabel(r.end_at),
-      amountLabel: `${r.hours} ชม.`,
+      amountLabel: formatLeaveAmount(r.hours),
       status: r.status,
       statusLabel: LEAVE_STATUS_LABELS_TH[r.status],
       detail: r.reason,
@@ -223,6 +224,7 @@ export default async function ReportsPage({
         employeeName: nameOf(r.employee_id),
         deptName: deptOf(r.employee_id),
         date: r.work_date,
+        endDate: null,
         startTime: timeLabel(r.planned_start),
         endTime: timeLabel(r.planned_end),
         amountLabel: r.ot_hours ? `OT ${r.ot_hours} ชม.` : "—",

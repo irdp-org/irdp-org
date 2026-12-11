@@ -14,6 +14,8 @@ export type ReportRow = {
   employeeName: string;
   deptName: string;
   date: string; // yyyy-MM-dd
+  /** Last day of a multi-day leave (yyyy-MM-dd); null for single-day rows. */
+  endDate: string | null;
   startTime: string | null; // HH:mm
   endTime: string | null;
   amountLabel: string;
@@ -42,6 +44,22 @@ function DetailRow({ label, value }: { label: string; value: React.ReactNode }) 
       <span className="text-sm text-foreground">{value}</span>
     </div>
   );
+}
+
+const isRange = (r: ReportRow) => !!r.endDate && r.endDate !== r.date;
+
+const toDate = (ymd: string) => new Date(`${ymd}T00:00:00`);
+
+/** "24 ธ.ค. – 29 ธ.ค. 2569" (compact, same year) or the single date.
+ * `long` spells months out and always repeats the year, for the popup. */
+function dateLabel(r: ReportRow, long = false): string {
+  const opts: Intl.DateTimeFormatOptions = { day: "numeric", month: long ? "long" : "short", year: "numeric" };
+  const start = toDate(r.date);
+  if (!isRange(r)) return formatThaiDate(start, opts);
+  const end = toDate(r.endDate!);
+  const sameYear = r.date.slice(0, 4) === r.endDate!.slice(0, 4);
+  const startOpts = !long && sameYear ? { day: "numeric", month: "short" } as const : opts;
+  return `${formatThaiDate(start, startOpts)} – ${formatThaiDate(end, opts)}`;
 }
 
 export function ReportTable({ rows }: { rows: ReportRow[] }) {
@@ -149,7 +167,7 @@ export function ReportTable({ rows }: { rows: ReportRow[] }) {
                   className="cursor-pointer border-b border-border last:border-0 hover:bg-surface"
                 >
                   <td className="whitespace-nowrap px-3 py-2 text-foreground">
-                    {formatThaiDate(new Date(`${r.date}T00:00:00`))}
+                    {dateLabel(r)}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-foreground">
                     {r.startTime && r.endTime ? `${r.startTime}–${r.endTime}` : "—"}
@@ -186,13 +204,16 @@ export function ReportTable({ rows }: { rows: ReportRow[] }) {
             <div className="flex flex-col gap-3">
               <DetailRow label="ชื่อ" value={selected.employeeName} />
               <DetailRow label="ฝ่าย" value={selected.deptName} />
-              <DetailRow
-                label="วันที่"
-                value={formatThaiDate(new Date(`${selected.date}T00:00:00`), { day: "numeric", month: "long", year: "numeric" })}
-              />
+              <DetailRow label={isRange(selected) ? "ช่วงวันที่ลา" : "วันที่"} value={dateLabel(selected, true)} />
               <DetailRow
                 label="เวลา"
-                value={selected.startTime && selected.endTime ? `${selected.startTime}–${selected.endTime} น.` : null}
+                value={
+                  selected.startTime && selected.endTime
+                    ? isRange(selected)
+                      ? `วันแรกเริ่ม ${selected.startTime} น. · วันสุดท้ายถึง ${selected.endTime} น.`
+                      : `${selected.startTime}–${selected.endTime} น.`
+                    : null
+                }
               />
               <DetailRow label="สถานที่" value={selected.locationLabel} />
               <DetailRow label="รัศมีที่บันทึก" value={selected.radiusLabel} />

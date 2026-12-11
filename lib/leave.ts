@@ -129,6 +129,14 @@ export async function computeLeaveHours(
   return round2(firstDayHours + middleHours + lastDayHours);
 }
 
+/** "30 ชม. (4 วัน)" — hours plus the same amount in 7.5-hour working days,
+ * so readers don't have to divide. Whole days print without decimals
+ * ("2 วัน"), part days up to 2 decimals ("1.5 วัน", "0.47 วัน"). */
+export function formatLeaveAmount(hours: number): string {
+  const days = Number((hours / FULL_DAY_HOURS).toFixed(2));
+  return `${hours} ชม. (${days} วัน)`;
+}
+
 export const LEAVE_LABELS_TH: Record<Database["public"]["Enums"]["leave_code_t"], string> = {
   sick: "ลาป่วย",
   personal: "ลากิจ",
