@@ -243,13 +243,16 @@ export async function buildSignedCoverAndMerge(params: {
       svgParts.push(`<text x="${centerX}" y="${bodyTop + 74}" font-family="${FONT_FAMILY}" font-size="11" fill="${TEXT_COLOR}" text-anchor="middle">${esc(step.full_name_snapshot)}</text>`);
       const posText = step.position_snapshot || "-";
       svgParts.push(`<text x="${centerX}" y="${bodyTop + 90}" font-family="${FONT_FAMILY}" font-size="10" fill="${GRAY_TEXT}" text-anchor="middle">${esc(posText)}</text>`);
-      const dateText = step.acted_at
-        ? new Date(step.acted_at).toLocaleDateString("th-TH", { year: "numeric", month: "short", day: "numeric" })
+      // A sign-off the assignee confirmed themselves later is dated by that
+      // confirmation — the date they actually put their name to it.
+      const signedAt = step.on_behalf?.ratified_at ?? step.acted_at;
+      const dateText = signedAt
+        ? new Date(signedAt).toLocaleDateString("th-TH", { year: "numeric", month: "short", day: "numeric" })
         : "-";
       svgParts.push(`<text x="${centerX}" y="${bodyTop + 108}" font-family="${FONT_FAMILY}" font-size="10" fill="${GRAY_TEXT}" text-anchor="middle">${esc(`วันที่: ${dateText}`)}</text>`);
       // Test-phase sign-off done by DCC for the assignee: say so on the page
       // itself, so the published PDF never reads as if they signed in person.
-      if (step.on_behalf) {
+      if (step.on_behalf && !step.on_behalf.ratified_at) {
         svgParts.push(`<text x="${centerX}" y="${bodyTop + 123}" font-family="${FONT_FAMILY}" font-size="8" fill="#b45309" text-anchor="middle">${esc(`(ลงนามแทนโดย ${step.on_behalf.by_name_snapshot})`)}</text>`);
       }
     } else {

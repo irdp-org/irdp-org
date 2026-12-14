@@ -80,6 +80,10 @@ export type QmsDarStep = {
     by_name_snapshot: string;
     reason: string;
     at: string;
+    // Set when the assignee later confirmed the sign-off themselves
+    // (ratifyDarStep). From then on the cover page drops the "signed on
+    // behalf" line and dates the signature by this confirmation.
+    ratified_at?: string | null;
   } | null;
 };
 
@@ -334,6 +338,10 @@ export interface Database {
           status?: QmsDocStatusT;
           superseded_by?: string | null;
           dar_id?: string | null;
+          // Re-issued cover after an on-behalf sign-off was confirmed (ratifyDarStep).
+          google_file_id?: string;
+          google_view_url?: string;
+          file_size_bytes?: number | null;
         }
       >;
       qms_document_files: TableShape<

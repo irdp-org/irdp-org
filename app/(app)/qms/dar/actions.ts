@@ -327,6 +327,17 @@ export async function actOnDarStepOnBehalf(darId: string, reason: string) {
       },
     });
     if (result.error) return { error: result.error };
+
+    // Tell the person their sign-off was made for them, and ask them to
+    // confirm it themselves (ratifyDarStep) — nobody should find out from an
+    // auditor that a signature carrying their name was applied for them.
+    await notify({
+      userId: step.employee_id,
+      type: "qms_dar_on_behalf",
+      title: `${dcc.full_name} อนุมัติแทนคุณ: ${dar.doc_code}`,
+      body: `${dar.title} — กรุณาเปิดตรวจและกดยืนยันการอนุมัติของคุณ`,
+      link: `/qms/dar/${darId}`,
+    });
     return { ok: true };
   } catch (err) {
     console.error("[qms-dar] act on behalf failed", err);
@@ -336,6 +347,131 @@ export async function actOnDarStepOnBehalf(darId: string, reason: string) {
 
 function title_or_empty(t: string | null) {
   return t ?? "";
+}
+
+/**
+ * Builds the signed cover page from the DAR's current steps, merges it onto
+ * the unsigned source PDF and stores the result in Drive. Used both when
+ * publishing and when a published DAR's cover has to be re-issued after an
+ * on-behalf sign-off was confirmed by the assignee (ratifyDarStep).
+ */
+async function buildAndStoreSignedCover(
+  dar: {
+    dar_no: string | null;
+    doc_code: string;
+    doc_type_code: string;
+    process_code: string;
+    title: string;
+    effective_date: string;
+    source_google_file_id: string;
+    steps: unknown;
+  },
+  version: string,
+  fileName: string
+): Promise<{ fileId: string; viewUrl: string; size: number }> {
+  const sourceBytes = await downloadFromDrive(dar.source_google_file_id);
+  const { mergedPdfBytes } = await buildSignedCoverAndMerge({
+    sourcePdfBytes: sourceBytes,
+    darNo: dar.dar_no,
+    docCode: dar.doc_code,
+    docTypeCode: dar.doc_type_code,
+    processCode: dar.process_code,
+    title: dar.title,
+    version,
+    effectiveDate: dar.effective_date,
+    steps: dar.steps as QmsDarStep[],
+  });
+  const folderId = await getOrCreatePath([ROOT_FOLDER, "เอกสารเผยแพร่", dar.doc_code]);
+  const uploaded = await uploadToDrive(mergedPdfBytes, fileName, "application/pdf", folderId);
+  return { fileId: uploaded.id, viewUrl: uploaded.webViewLink, size: mergedPdfBytes.length };
+}
+
+/**
+ * The assignee confirms, in their own name, a step the DCC signed for them
+ * during the test phase (see actOnDarStepOnBehalf). Their own current profile
+ * signature replaces the stand-in one, the step is dated by this confirmation
+ * and, if the document is already published, its cover page is re-issued
+ * without the "signed on behalf" line. The original on_behalf record
+ * (who/why/when) stays on the step as history.
+ */
+export async function ratifyDarStep(darId: string, stepIndex: number) {
+  try {
+    const employee = await getCurrentEmployee();
+    if (!employee) return { error: "unauthorized" };
+    if (!employee.signature_url) return { error: "กรุณาตั้งลายเซ็นในโปรไฟล์ของคุณก่อนยืนยัน" };
+
+    const admin = createAdminClient();
+    const { data: dar } = await admin.from("qms_dar").select("*").eq("id", darId).single();
+    if (!dar) return { error: "ไม่พบคำขอ" };
+
+    const steps = dar.steps as QmsDarStep[];
+    const step = steps[stepIndex];
+    if (!step || step.status !== "approved" || !step.on_behalf) return { error: "ขั้นนี้ไม่ได้ถูกอนุมัติแทน" };
+    if (step.employee_id !== employee.id) return { error: "ยืนยันได้เฉพาะขั้นของตัวเอง" };
+    if (step.on_behalf.ratified_at) return { error: "ยืนยันไปแล้ว" };
+
+    const now = new Date().toISOString();
+    const nextSteps = [...steps];
+    nextSteps[stepIndex] = {
+      ...step,
+      signature_url_snapshot: employee.signature_url,
+      on_behalf: { ...step.on_behalf, ratified_at: now },
+    };
+    const { error } = await admin
+      .from("qms_dar")
+      .update({ steps: nextSteps, updated_at: now })
+      .eq("id", darId);
+    if (error) return { error: error.message };
+
+    // Already published → re-issue the cover so the document itself no longer
+    // reads "signed on behalf". Best effort: the confirmation above is the
+    // record of truth either way.
+    let coverWarning: string | undefined;
+    if (dar.resulting_document_id && dar.source_mime_type === "application/pdf" && dar.source_google_file_id && dar.effective_date) {
+      try {
+        const { data: doc } = await admin
+          .from("qms_documents")
+          .select("id, version, status, department_id, doc_code, title, confidentiality")
+          .eq("id", dar.resulting_document_id)
+          .single();
+        if (doc) {
+          const stamp = now.slice(0, 10).replaceAll("-", "");
+          const cover = await buildAndStoreSignedCover(
+            { ...dar, steps: nextSteps, effective_date: dar.effective_date, source_google_file_id: dar.source_google_file_id },
+            doc.version,
+            `${dar.doc_code}_rev${doc.version}_signed_${stamp}.pdf`
+          );
+          await admin
+            .from("qms_documents")
+            .update({ google_file_id: cover.fileId, google_view_url: cover.viewUrl, file_size_bytes: cover.size })
+            .eq("id", doc.id);
+          if (doc.status === "active" && doc.department_id && doc.confidentiality !== "confidential") {
+            const { data: dept } = await admin.from("departments").select("name").eq("id", doc.department_id).single();
+            if (dept?.name) await upsertStaffShortcut(dept.name, doc.doc_code, doc.title, cover.fileId);
+          }
+        }
+      } catch (err) {
+        console.error("[qms-dar] cover re-issue after ratify failed", err);
+        coverWarning = "บันทึกการยืนยันแล้ว แต่สร้างหน้ารับรองใหม่ไม่สำเร็จ — แจ้ง DCC ให้สร้างใหม่";
+      }
+    }
+
+    await notify({
+      userId: step.on_behalf.by_employee_id,
+      type: "qms_dar_ratified",
+      title: `${step.full_name_snapshot} ยืนยันการอนุมัติแล้ว: ${dar.doc_code}`,
+      body: coverWarning ?? "หน้ารับรองการอนุมัติไม่มีข้อความลงนามแทนแล้ว",
+      link: `/qms/dar/${darId}`,
+    });
+
+    revalidatePath("/qms");
+    revalidatePath("/qms/dar");
+    revalidatePath(`/qms/dar/${darId}`);
+    return { ok: true, warning: coverWarning };
+  } catch (err) {
+    console.error("[qms-dar] ratify failed", err);
+    return { error: "ดำเนินการไม่สำเร็จ" };
+  }
 }
 
 /**
@@ -395,23 +531,14 @@ export async function publishDar(darId: string) {
     let publishedFileSize = dar.source_file_size;
     if (dar.source_mime_type === "application/pdf") {
       try {
-        const sourceBytes = await downloadFromDrive(dar.source_google_file_id);
-        const { mergedPdfBytes } = await buildSignedCoverAndMerge({
-          sourcePdfBytes: sourceBytes,
-          darNo: dar.dar_no,
-          docCode: dar.doc_code,
-          docTypeCode: dar.doc_type_code,
-          processCode: dar.process_code,
-          title: dar.title,
+        const cover = await buildAndStoreSignedCover(
+          { ...dar, effective_date: dar.effective_date, source_google_file_id: dar.source_google_file_id },
           version,
-          effectiveDate: dar.effective_date,
-          steps: dar.steps as QmsDarStep[],
-        });
-        const folderId = await getOrCreatePath([ROOT_FOLDER, "เอกสารเผยแพร่", dar.doc_code]);
-        const uploaded = await uploadToDrive(mergedPdfBytes, `${dar.doc_code}_rev${version}_signed.pdf`, "application/pdf", folderId);
-        publishedGoogleFileId = uploaded.id;
-        publishedGoogleViewUrl = uploaded.webViewLink;
-        publishedFileSize = mergedPdfBytes.length;
+          `${dar.doc_code}_rev${version}_signed.pdf`
+        );
+        publishedGoogleFileId = cover.fileId;
+        publishedGoogleViewUrl = cover.viewUrl;
+        publishedFileSize = cover.size;
       } catch (err) {
         // Falls back to publishing the unsigned source — the sign-off trail
         // in qms_dar.steps is unaffected, so this degrades gracefully rather

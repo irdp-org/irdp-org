@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { actOnDarStep, actOnDarStepOnBehalf, publishDar, delegateDarStep, deleteDar } from "@/app/(app)/qms/dar/actions";
+import { actOnDarStep, actOnDarStepOnBehalf, ratifyDarStep, publishDar, delegateDarStep, deleteDar } from "@/app/(app)/qms/dar/actions";
 import { DOC_TYPE_CODE_LABEL, DAR_STATUS_LABEL, STEP_ROLE_LABEL, stepRoleLabels } from "@/lib/qms-dar";
 import type { QmsDarStep } from "@/lib/database.types";
 import { cn } from "@/lib/utils";
@@ -43,6 +43,7 @@ export function DarDetailClient({
   dar,
   canAct,
   canActOnBehalf,
+  ratifyIndexes,
   canPublish,
   canDelegate,
   canDelete,
@@ -52,6 +53,7 @@ export function DarDetailClient({
   dar: DarDetail;
   canAct: boolean;
   canActOnBehalf: boolean;
+  ratifyIndexes: number[];
   canPublish: boolean;
   canDelegate: boolean;
   canDelete: boolean;
@@ -62,6 +64,7 @@ export function DarDetailClient({
   const [note, setNote] = useState("");
   const [behalfReason, setBehalfReason] = useState("ช่วงทดสอบระบบ — ผู้บริหารไม่สะดวกเข้าระบบ");
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [delegateOpen, setDelegateOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -87,6 +90,20 @@ export function DarDetailClient({
         setError(res.error);
         return;
       }
+      router.refresh();
+    });
+  }
+
+  function ratify(stepIndex: number) {
+    setError(null);
+    setNotice(null);
+    startTransition(async () => {
+      const res = await ratifyDarStep(dar.id, stepIndex);
+      if (res?.error) {
+        setError(res.error);
+        return;
+      }
+      if (res?.warning) setNotice(res.warning);
       router.refresh();
     });
   }
@@ -204,13 +221,9 @@ export function DarDetailClient({
                     {step.delegation.reason ? ` — ${step.delegation.reason}` : ""}
                   </p>
                 )}
-                {step.on_behalf && (
-                  <p className="mt-0.5 flex items-center gap-1 text-xs text-amber-700">
-                    <UserCog className="h-3 w-3" />
-                    อนุมัติแทนโดย {step.on_behalf.by_name_snapshot}
-                    {step.on_behalf.reason ? ` — ${step.on_behalf.reason}` : ""}
-                  </p>
-                )}
+                {/* The "signed on behalf" note is intentionally not shown on this
+                  * screen (owner's call) — it stays in the step data and on the
+                  * cover PDF, and the assignee sees it in the confirm card below. */}
                 {step.acted_at && (
                   <p className="text-xs text-muted-foreground">
                     {step.status === "rejected" ? "ตีกลับเมื่อ " : "ลงนามเมื่อ "}
@@ -233,6 +246,34 @@ export function DarDetailClient({
           employeeOptions={employeeOptions}
         />
       )}
+
+      {ratifyIndexes.map((i) => {
+        const step = dar.steps[i];
+        return (
+          <div key={i} className="rounded-2xl border border-amber-300 bg-amber-50 p-4">
+            <h3 className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-foreground">
+              <FileSignature className="h-4 w-4" /> กรุณายืนยันการอนุมัติของคุณ — {stepRoleLabels(step)}
+            </h3>
+            <p className="mb-2 text-xs text-muted-foreground">
+              {step.on_behalf?.by_name_snapshot} อนุมัติขั้นนี้แทนคุณเมื่อ{" "}
+              {step.on_behalf ? new Date(step.on_behalf.at).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" }) : ""}
+              {step.on_behalf?.reason ? ` (${step.on_behalf.reason})` : ""}
+              {" "}— หน้ารับรองของเอกสารจะมีข้อความ &ldquo;ลงนามแทนโดย {step.on_behalf?.by_name_snapshot}&rdquo; ใต้ลายเซ็นของคุณ
+              จนกว่าคุณจะเปิดตรวจเอกสารและกดยืนยัน (ใช้ลายเซ็นในโปรไฟล์ของคุณ และลงวันที่ที่คุณยืนยัน)
+            </p>
+            {!hasSignature && (
+              <p className="mb-2 rounded-lg bg-amber-100 px-3 py-2 text-xs text-amber-700">
+                คุณยังไม่ได้ตั้งลายเซ็นในโปรไฟล์ (<a href="/profile" className="underline">ไปตั้งลายเซ็น</a>)
+              </p>
+            )}
+            {error && <p className="mb-2 text-sm text-danger">{error}</p>}
+            {notice && <p className="mb-2 text-sm text-amber-700">{notice}</p>}
+            <Button type="button" disabled={isPending || !hasSignature} onClick={() => ratify(i)}>
+              {isPending ? "กำลังบันทึก..." : "ยืนยันว่าเป็นการอนุมัติของฉัน"}
+            </Button>
+          </div>
+        );
+      })}
 
       {canAct && (
         <div className="rounded-2xl border border-primary/30 bg-primary/5 p-4">

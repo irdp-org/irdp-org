@@ -44,6 +44,12 @@ export default async function QmsDarDetailPage({ params }: { params: Promise<{ i
   const canActOnBehalf =
     DAR_ALLOW_ON_BEHALF && isDcc && dar.status === "pending" && currentStep?.status === "current" && currentStep?.employee_id !== employee.id;
 
+  // Steps the DCC signed for this employee during the test phase and which
+  // they haven't confirmed in their own name yet.
+  const ratifyIndexes = steps.flatMap((s, i) =>
+    s.status === "approved" && s.on_behalf && !s.on_behalf.ratified_at && s.employee_id === employee.id ? [i] : []
+  );
+
   return (
     <div>
       <PageHeader title={`DAR: ${dar.doc_code}`} description={dar.title} />
@@ -70,6 +76,7 @@ export default async function QmsDarDetailPage({ params }: { params: Promise<{ i
           }}
           canAct={canAct}
           canActOnBehalf={canActOnBehalf}
+          ratifyIndexes={ratifyIndexes}
           canPublish={isDcc && dar.status === "approved" && !dar.resulting_document_id}
           canDelegate={isDcc && dar.status === "pending"}
           canDelete={isAdmin(employee.role)}
