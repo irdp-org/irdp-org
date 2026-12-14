@@ -3,7 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { FileText, Plus, Users, X } from "lucide-react";
+import { ChevronRight, FileText, Plus, Search, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { createDar, addQmr, removeQmr } from "@/app/(app)/qms/dar/actions";
 import { DOC_TYPE_CODE_LABEL, DAR_STATUS_LABEL, stepRoleLabels } from "@/lib/qms-dar";
+import { formatThaiDate } from "@/lib/format-th";
 import type { QmsDarStep, QmsDocTypeCodeT } from "@/lib/database.types";
 import { cn } from "@/lib/utils";
 
@@ -26,6 +27,9 @@ export type DarListRow = {
   steps: QmsDarStep[];
   created_by_name: string;
   created_at: string;
+  effective_date: string | null;
+  /** Set once DCC has published the approved DAR. */
+  resulting_document_id: string | null;
 };
 
 type Matrix = {
@@ -37,14 +41,92 @@ type Matrix = {
   approver_position: string;
 };
 
-const STATUS_BADGE: Record<string, string> = {
-  pending: "bg-amber-100 text-amber-700",
-  approved: "bg-success/10 text-success",
-  returned: "bg-danger/10 text-danger",
-  cancelled: "bg-muted text-muted-foreground",
-};
+// Only the non-default kinds get a pill — "จัดทำใหม่" is the norm and just noise.
+const ACTION_LABEL: Record<string, string> = { revise: "แก้ไข", cancel: "ยกเลิก" };
 
-const ACTION_LABEL: Record<string, string> = { create: "จัดทำใหม่", revise: "แก้ไข", cancel: "ยกเลิก" };
+type TabKey = "pending" | "approved" | "other";
+
+const shortDate = (ymd: string) =>
+  formatThaiDate(new Date(`${ymd}T00:00:00`), { day: "numeric", month: "short", year: "numeric" });
+
+/** One dot per step: done / current / waiting — the whole chain at a glance. */
+function StepDots({ steps }: { steps: QmsDarStep[] }) {
+  return (
+    <span className="inline-flex items-center gap-1" aria-hidden>
+      {steps.map((s, i) => (
+        <span
+          key={i}
+          className={cn(
+            "h-1.5 w-1.5 rounded-full",
+            s.status === "approved" && "bg-success",
+            s.status === "current" && "bg-primary ring-2 ring-primary/25",
+            s.status === "waiting" && "bg-muted-foreground/25",
+            s.status === "rejected" && "bg-danger"
+          )}
+        />
+      ))}
+    </span>
+  );
+}
+
+function DarRow({ r, meId }: { r: DarListRow; meId: string }) {
+  const step = r.steps[r.current_step];
+  const mine = r.status === "pending" && step?.employee_id === meId;
+  const awaitingPublish = r.status === "approved" && !r.resulting_document_id;
+
+  return (
+    <li>
+      <Link href={`/qms/dar/${r.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-surface">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-mono text-xs text-muted-foreground">{r.doc_code}</span>
+            {ACTION_LABEL[r.action_type] && (
+              <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                {ACTION_LABEL[r.action_type]}
+              </span>
+            )}
+            {mine && <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">รอคุณ</span>}
+            {awaitingPublish && (
+              <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">รอประกาศใช้</span>
+            )}
+          </div>
+          <p className="truncate text-sm font-medium text-foreground">{r.title}</p>
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+            {r.status === "pending" && step ? (
+              <>
+                <StepDots steps={r.steps} />
+                <span>รอ{stepRoleLabels(step)} · {step.full_name_snapshot}</span>
+              </>
+            ) : r.status === "approved" ? (
+              <span>
+                {r.dar_no}
+                {r.effective_date ? ` · มีผล ${shortDate(r.effective_date)}` : ""}
+              </span>
+            ) : (
+              <span>
+                {DAR_STATUS_LABEL[r.status]} · {r.created_by_name}
+              </span>
+            )}
+          </p>
+        </div>
+        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/40" />
+      </Link>
+    </li>
+  );
+}
+
+function Group({ title, count, children }: { title: string | null; count: number; children: React.ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2">
+      {title && (
+        <h3 className="px-1 text-xs font-medium text-muted-foreground">
+          {title} <span className="text-muted-foreground/60">{count}</span>
+        </h3>
+      )}
+      <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-white">{children}</ul>
+    </section>
+  );
+}
 
 export function DarListClient({
   rows,
@@ -69,78 +151,108 @@ export function DarListClient({
 }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [qmrOpen, setQmrOpen] = useState(false);
-  const [onlyMine, setOnlyMine] = useState(true);
+  const [q, setQ] = useState("");
+  const [tab, setTab] = useState<TabKey>(() => (rows.some((r) => r.status === "pending") ? "pending" : "approved"));
 
-  const visibleRows = useMemo(() => {
-    if (!onlyMine) return rows;
+  // Search first, so the tab counts always match what the list would show.
+  const searched = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    if (!needle) return rows;
     return rows.filter((r) => {
-      const step = r.steps[r.current_step];
-      return r.created_by_name && (step?.employee_id === currentEmployeeId || r.status !== "pending");
+      const current = r.steps[r.current_step];
+      return [r.doc_code, r.title, r.dar_no ?? "", r.created_by_name, r.status === "pending" ? current?.full_name_snapshot ?? "" : ""]
+        .some((v) => v.toLowerCase().includes(needle));
     });
-  }, [rows, onlyMine, currentEmployeeId]);
+  }, [rows, q]);
+
+  const pending = searched.filter((r) => r.status === "pending");
+  const approved = searched.filter((r) => r.status === "approved");
+  const other = searched.filter((r) => r.status !== "pending" && r.status !== "approved");
+
+  const tabs: { key: TabKey; label: string; count: number }[] = [
+    { key: "pending", label: "รออนุมัติ", count: pending.length },
+    { key: "approved", label: "อนุมัติแล้ว", count: approved.length },
+    // Returned / cancelled requests are rare — only get a tab when there are some.
+    ...(other.length > 0 ? [{ key: "other" as const, label: "ตีกลับ / ยกเลิก", count: other.length }] : []),
+  ];
+  const activeTab = tabs.some((t) => t.key === tab) ? tab : "pending";
+
+  const groups: { title: string | null; rows: DarListRow[] }[] = (() => {
+    if (activeTab === "pending") {
+      const mine = pending.filter((r) => r.steps[r.current_step]?.employee_id === currentEmployeeId);
+      const rest = pending.filter((r) => !mine.includes(r));
+      // Section headings only when there's something to tell apart.
+      return mine.length > 0 && rest.length > 0
+        ? [{ title: "ถึงคิวคุณ", rows: mine }, { title: "อยู่ระหว่างดำเนินการ", rows: rest }]
+        : [{ title: null, rows: pending }];
+    }
+    if (activeTab === "approved") {
+      const toPublish = approved.filter((r) => !r.resulting_document_id);
+      const published = approved.filter((r) => r.resulting_document_id);
+      return toPublish.length > 0 && published.length > 0
+        ? [{ title: "รอประกาศใช้", rows: toPublish }, { title: "ประกาศใช้แล้ว", rows: published }]
+        : [{ title: null, rows: approved }];
+    }
+    return [{ title: null, rows: other }];
+  })();
+  const shown = groups.reduce((n, g) => n + g.rows.length, 0);
 
   return (
     <div className="flex flex-col gap-4 pb-8">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex gap-2">
-          <Button type="button" size="sm" variant={onlyMine ? "default" : "outline"} onClick={() => setOnlyMine(true)}>
-            รอฉัน / ของฉัน
-          </Button>
-          <Button type="button" size="sm" variant={!onlyMine ? "default" : "outline"} onClick={() => setOnlyMine(false)}>
-            ทั้งหมด
-          </Button>
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="ค้นหารหัส ชื่อเอกสาร หรือชื่อผู้ลงนาม"
+            className="pl-9"
+          />
         </div>
-        <div className="flex gap-2">
-          {isDcc && (
-            <Button type="button" size="sm" className="gap-1.5" onClick={() => setCreateOpen(true)}>
-              <Plus className="h-4 w-4" /> สร้างใบ DAR
-            </Button>
-          )}
-          {isAdmin && (
-            <Button type="button" size="sm" variant="ghost" className="gap-1.5" onClick={() => setQmrOpen(true)}>
-              <Users className="h-4 w-4" /> จัดการ QMR
-            </Button>
-          )}
-        </div>
+        {isDcc && (
+          <Button type="button" size="sm" className="gap-1.5" onClick={() => setCreateOpen(true)}>
+            <Plus className="h-4 w-4" /> สร้างใบ DAR
+          </Button>
+        )}
+        {isAdmin && (
+          <Button type="button" size="icon" variant="ghost" title="จัดการ QMR" aria-label="จัดการ QMR" onClick={() => setQmrOpen(true)}>
+            <Users className="h-4 w-4" />
+          </Button>
+        )}
       </div>
 
-      {visibleRows.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-border py-10 text-center">
+      <div className="flex gap-5 border-b border-border">
+        {tabs.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setTab(t.key)}
+            className={cn(
+              "-mb-px border-b-2 pb-2 text-sm transition-colors",
+              activeTab === t.key ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
+            )}
+          >
+            {t.label} <span className="ml-0.5 text-xs text-muted-foreground">{t.count}</span>
+          </button>
+        ))}
+      </div>
+
+      {shown === 0 ? (
+        <div className="flex flex-col items-center gap-2 py-12 text-center">
           <FileText className="h-8 w-8 text-muted-foreground/40" />
-          <p className="text-sm text-muted-foreground">ไม่พบคำขอ</p>
+          <p className="text-sm text-muted-foreground">
+            {q.trim() ? "ไม่พบรายการที่ค้นหา" : activeTab === "pending" ? "ไม่มีคำขอที่รออนุมัติ" : "ยังไม่มีรายการ"}
+          </p>
         </div>
       ) : (
-        <div className="rounded-2xl border border-border bg-white overflow-hidden">
-          <ul className="divide-y divide-border">
-            {visibleRows.map((r) => {
-              const step = r.steps[r.current_step];
-              const isMine = r.status === "pending" && step?.employee_id === currentEmployeeId;
-              return (
-                <li key={r.id}>
-                  <Link href={`/qms/dar/${r.id}`} className="flex items-start gap-3 px-4 py-3 hover:bg-surface">
-                    <FileText className="h-4 w-4 shrink-0 mt-0.5 text-primary/60" />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-xs font-mono text-muted-foreground">{r.dar_no ?? r.doc_code}</span>
-                        <span className={cn("px-1.5 py-0.5 rounded-full text-[10px] font-medium", STATUS_BADGE[r.status])}>
-                          {DAR_STATUS_LABEL[r.status]}
-                        </span>
-                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-muted text-muted-foreground">
-                          {ACTION_LABEL[r.action_type]}
-                        </span>
-                        {isMine && <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-primary/10 text-primary">รอคุณ</span>}
-                      </div>
-                      <p className="text-sm font-medium text-foreground">{r.title}</p>
-                      <p className="text-xs text-muted-foreground">
-                        สร้างโดย {r.created_by_name}
-                        {r.status === "pending" && step ? ` · รอ${stepRoleLabels(step)}: ${step.full_name_snapshot}` : ""}
-                      </p>
-                    </div>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+        <div className="flex flex-col gap-5">
+          {groups.map((g, i) => (
+            <Group key={g.title ?? i} title={g.title} count={g.rows.length}>
+              {g.rows.map((r) => (
+                <DarRow key={r.id} r={r} meId={currentEmployeeId} />
+              ))}
+            </Group>
+          ))}
         </div>
       )}
 

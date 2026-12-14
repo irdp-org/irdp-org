@@ -23,7 +23,7 @@ export default async function QmsDarPage() {
 
   const { data: dars, error: darsError } = await supabase
     .from("qms_dar")
-    .select("id, dar_no, action_type, doc_code, title, status, current_step, steps, created_by, created_at")
+    .select("id, dar_no, action_type, doc_code, title, status, current_step, steps, created_by, created_at, effective_date, resulting_document_id")
     .order("created_at", { ascending: false })
     .limit(200);
   // A failed query used to look exactly like "no requests" (see 0072) — say so.
