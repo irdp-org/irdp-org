@@ -219,6 +219,11 @@ export function EmployeeSheet({
           </div>
 
           <div className="flex flex-col gap-1.5">
+            <Label>รหัสเครื่องพิมพ์ประจำตัว</Label>
+            <Input name="printerCode" placeholder="รหัสที่ใช้สั่งพิมพ์/ถ่ายเอกสาร" defaultValue={existing?.printer_code ?? ""} />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
             <Label>ที่อยู่</Label>
             <Textarea name="address" rows={2} defaultValue={existing?.address ?? ""} />
           </div>

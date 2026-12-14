@@ -15,14 +15,9 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { createAsset, updateAsset } from "@/app/(app)/assets/actions";
+import { ASSET_CATEGORIES } from "@/lib/asset-categories";
 
-export const CATEGORIES = [
-  { value: "hardware", label: "ฮาร์ดแวร์" },
-  { value: "software", label: "ซอฟต์แวร์" },
-  { value: "furniture", label: "เฟอร์นิเจอร์" },
-  { value: "vehicle", label: "ยานพาหนะ" },
-  { value: "other", label: "อื่นๆ" },
-];
+export const CATEGORIES = ASSET_CATEGORIES;
 
 export type AssetRow = {
   id: string;

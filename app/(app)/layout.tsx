@@ -6,6 +6,7 @@ import { TopBar } from "@/components/shell/TopBar";
 import { SideNav } from "@/components/shell/SideNav";
 import { BottomTabBar } from "@/components/shell/BottomTabBar";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
+import { PresenceHeartbeat } from "@/components/presence/PresenceHeartbeat";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const employee = await getCurrentEmployee();
@@ -33,6 +34,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </div>
       <BottomTabBar role={employee.role} isTrainingDept={isTrainingDept} isDocumentDept={isDocumentDept} />
       <InstallPrompt />
+      <PresenceHeartbeat />
     </div>
   );
 }

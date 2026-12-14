@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { Search, Phone, Mail, Cake, PhoneCall, CalendarDays, GraduationCap, BadgeCheck } from "lucide-react";
+import Link from "next/link";
+import { Search, Phone, Mail, Cake, PhoneCall, CalendarDays, GraduationCap, BadgeCheck, LayoutDashboard } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { EducationEntry } from "@/lib/database.types";
@@ -23,6 +24,9 @@ export type DirectoryEmployee = {
   hire_date: string | null;
   education: EducationEntry[];
   avatarSrc: string | null;
+  presence: { online: boolean; lastSeenText: string | null; label: string | null };
+  /** Set only when the viewer may open this person's employee dashboard. */
+  dashboardHref: string | null;
 };
 
 const ROLE_LABELS_TH: Record<string, string> = {
@@ -181,6 +185,9 @@ export function DirectoryClient({ employees }: { employees: DirectoryEmployee[] 
                     หัวหน้าฝ่าย
                   </span>
                 )}
+                {emp.presence.online && (
+                  <span className="absolute right-2 top-2 h-3.5 w-3.5 rounded-full border-2 border-white bg-success" title="ออนไลน์" />
+                )}
               </div>
 
               {/* Info */}
@@ -193,6 +200,11 @@ export function DirectoryClient({ employees }: { employees: DirectoryEmployee[] 
                     </span>
                   )}
                 </p>
+                {(emp.presence.label || emp.presence.lastSeenText) && (
+                  <p className={`truncate text-xs ${emp.presence.online ? "text-success" : "text-muted-foreground"}`}>
+                    {[emp.presence.label, emp.presence.lastSeenText].filter(Boolean).join(" · ")}
+                  </p>
+                )}
                 {emp.position && (
                   <p className="truncate text-xs text-muted-foreground">{emp.position}</p>
                 )}
@@ -259,6 +271,12 @@ export function DirectoryClient({ employees }: { employees: DirectoryEmployee[] 
                     )}
                   </p>
                   {selected.position && <p className="text-sm text-muted-foreground">{selected.position}</p>}
+                  {(selected.presence.label || selected.presence.lastSeenText) && (
+                    <p className={`flex items-center gap-1.5 text-sm ${selected.presence.online ? "text-success" : "text-muted-foreground"}`}>
+                      <span className={`h-2 w-2 rounded-full ${selected.presence.online ? "bg-success" : "bg-muted-foreground/40"}`} />
+                      {[selected.presence.label, selected.presence.lastSeenText].filter(Boolean).join(" · ")}
+                    </p>
+                  )}
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
                     {selected.department_name && (
                       <span className="rounded-full bg-surface border border-border px-2 py-0.5 text-xs text-foreground">
@@ -315,6 +333,15 @@ export function DirectoryClient({ employees }: { employees: DirectoryEmployee[] 
                     </p>
                   )}
                 </div>
+
+                {selected.dashboardHref && (
+                  <Link
+                    href={selected.dashboardHref}
+                    className="flex items-center justify-center gap-2 rounded-xl border border-border py-2 text-sm font-medium text-primary hover:bg-surface"
+                  >
+                    <LayoutDashboard className="h-4 w-4" /> ดูข้อมูลพนักงาน
+                  </Link>
+                )}
 
                 {/* Education */}
                 {selected.education && selected.education.length > 0 && (

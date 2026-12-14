@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { Plus, Users, Search } from "lucide-react";
+import Link from "next/link";
+import { Plus, Users, Search, Pencil, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -40,6 +41,7 @@ export type EmployeeRow = {
   avatarUrl?: string | null;
   address?: string | null;
   desk_phone?: string | null;
+  printer_code?: string | null;
   education?: EducationEntry[] | null;
   work_history?: WorkHistoryEntry[] | null;
   training_history?: TrainingHistoryEntry[] | null;
@@ -48,12 +50,15 @@ export type EmployeeRow = {
 export function EmployeeListClient({
   employees,
   departments,
+  initialEditId,
 }: {
   employees: EmployeeRow[];
   departments: { id: string; name: string }[];
+  /** ?edit=<id> — the employee dashboard's "แก้ไข" button lands here with the sheet open. */
+  initialEditId?: string | null;
 }) {
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [editing, setEditing] = useState<EmployeeRow | null>(null);
+  const [editing, setEditing] = useState<EmployeeRow | null>(() => employees.find((e) => e.id === initialEditId) ?? null);
+  const [sheetOpen, setSheetOpen] = useState(() => !!initialEditId && employees.some((e) => e.id === initialEditId));
   const [detailEmployee, setDetailEmployee] = useState<EmployeeRow | null>(null);
   const [search, setSearch] = useState("");
   const [deptFilter, setDeptFilter] = useState("all");
@@ -142,11 +147,7 @@ export function EmployeeListClient({
               key={emp.id}
               className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3"
             >
-              <button
-                type="button"
-                onClick={() => setDetailEmployee(emp)}
-                className="flex min-w-0 flex-1 items-center gap-3 text-left"
-              >
+              <Link href={`/admin/employees/${emp.id}`} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                 <Avatar className="h-9 w-9 shrink-0">
                   {emp.avatarUrl && <AvatarImage src={emp.avatarUrl} alt={emp.full_name} />}
                   <AvatarFallback className="text-xs">{initialsOf(emp.full_name)}</AvatarFallback>
@@ -159,10 +160,20 @@ export function EmployeeListClient({
                     {emp.position ? ` · ${emp.position}` : ""}
                   </span>
                 </div>
-              </button>
-              <div className="flex shrink-0 items-center gap-2">
+              </Link>
+              <div className="flex shrink-0 items-center gap-1">
                 {emp.status === "inactive" && <Badge variant="outline">ปิดการใช้งาน</Badge>}
                 {emp.status === "pending" && <Badge variant="secondary">รอเชื่อมบัญชี</Badge>}
+                <button
+                  type="button"
+                  onClick={() => setDetailEmployee(emp)}
+                  className="rounded-lg p-2 text-muted-foreground hover:bg-border hover:text-foreground"
+                  aria-label={`แก้ไข ${emp.full_name}`}
+                  title="แก้ไข / ปิดการใช้งาน"
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
+                <ChevronRight className="h-4 w-4 text-muted-foreground/40" />
               </div>
             </li>
           ))}

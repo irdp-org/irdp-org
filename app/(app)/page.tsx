@@ -4,6 +4,7 @@ import { getCurrentEmployee } from "@/lib/auth";
 import { roleLabelTh } from "@/lib/rbac";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { CardSkeleton } from "@/components/shell/CardSkeleton";
+import { OnlineNow } from "@/components/presence/OnlineNow";
 import {
   LeaveBalanceCard,
   PendingApprovalCard,
@@ -35,6 +36,10 @@ export default async function DashboardPage() {
         title={`สวัสดี ${employee.full_name}`}
         description={[employee.position, dept?.name].filter(Boolean).join(" · ") || roleLabelTh[employee.role]}
       />
+
+      <Suspense fallback={null}>
+        <OnlineNow meId={employee.id} />
+      </Suspense>
 
       <div className="grid grid-cols-1 gap-4 px-4 sm:grid-cols-2 md:px-6 lg:grid-cols-3">
         <Suspense fallback={<CardSkeleton />}>

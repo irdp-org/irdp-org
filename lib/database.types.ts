@@ -13,6 +13,7 @@ export type TrainingHistoryEntry = { name: string; organizer: string; year: stri
 
 export type RoleT = "employee" | "dept_head" | "hr" | "admin" | "exec";
 export type EmployeeStatusT = "active" | "inactive" | "pending";
+export type PresenceStatusT = "available" | "busy" | "meeting" | "away";
 export type LeaveCodeT = "sick" | "personal" | "vacation";
 export type RequestStatusT =
   | "draft"
@@ -125,6 +126,10 @@ export interface Database {
           education: EducationEntry[];
           work_history: WorkHistoryEntry[];
           training_history: TrainingHistoryEntry[];
+          printer_code: string | null;
+          contract_sick_days: number | null;
+          contract_personal_days: number | null;
+          contract_vacation_days: number | null;
           created_at: string;
           updated_at: string;
         },
@@ -150,7 +155,23 @@ export interface Database {
           education?: EducationEntry[];
           work_history?: WorkHistoryEntry[];
           training_history?: TrainingHistoryEntry[];
+          printer_code?: string | null;
         }
+      >;
+      // 0073 — online status, kept apart from employees so heartbeats don't
+      // write audit_logs or bump employees.updated_at.
+      employee_presence: TableShape<{
+        employee_id: string;
+        last_seen_at: string | null;
+        status: PresenceStatusT | null;
+        note: string | null;
+        status_until: string | null;
+        updated_at: string;
+      }>;
+      // 0073 — who opened whose employee dashboard (PDPA trail, admin-only read).
+      employee_profile_views: TableShape<
+        { id: number; viewer_id: string; employee_id: string; viewed_at: string },
+        { viewer_id: string; employee_id: string; viewed_at?: string }
       >;
       attachments: TableShape<{
         id: string;

@@ -30,6 +30,20 @@ export function formatThaiTime(value: string | Date): string {
   return d.toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: TZ });
 }
 
+/** "เมื่อสักครู่" / "5 นาทีที่แล้ว" / "3 ชั่วโมงที่แล้ว" / "2 วันที่แล้ว", then the date. */
+export function timeAgoTh(value: string | Date | null | undefined, now: Date = new Date()): string {
+  if (!value) return "—";
+  const d = typeof value === "string" ? new Date(value) : value;
+  const mins = Math.floor((now.getTime() - d.getTime()) / 60000);
+  if (mins < 1) return "เมื่อสักครู่";
+  if (mins < 60) return `${mins} นาทีที่แล้ว`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs} ชั่วโมงที่แล้ว`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days} วันที่แล้ว`;
+  return formatThaiDate(d);
+}
+
 /** "yyyy-MM-dd" of an instant as seen in Bangkok, for date-range filtering
  * (slicing the UTC ISO string is off by a day for anything before 07:00 BKK). */
 export function bkkDateKey(value: string | Date): string {
