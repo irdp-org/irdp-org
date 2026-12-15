@@ -56,3 +56,6 @@ get-google-refresh-token.mjs
 
 .vercel
 .env*
+
+# the org song sheet music is served from /public/org/song (see lib/org-song.ts)
+!public/org/song/*.pdf
