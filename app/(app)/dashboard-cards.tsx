@@ -156,7 +156,7 @@ export async function WeeklyOtCard() {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          <Clock className="h-4 w-4 text-primary" /> OT สัปดาห์นี้
+          <Clock className="h-4 w-4 text-primary" /> ชั่วโมงนอกเวลาสัปดาห์นี้
         </CardTitle>
         {weeklyOt && (
           <CardDescription>

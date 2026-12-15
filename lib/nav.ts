@@ -58,7 +58,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/worklog", label: "บันทึกเวลาทำงาน", icon: Clock, group: "เวลาและการลา" },
   { href: "/leave", label: "ลา", icon: CalendarDays, group: "เวลาและการลา" },
   { href: "/checkin", label: "เช็คอิน", icon: ScanLine, group: "เวลาและการลา" },
-  { href: "/field", label: "นอกสถานที่/OT", icon: MapPin, group: "เวลาและการลา" },
+  { href: "/field", label: "นอกสถานที่/เวลา", icon: MapPin, group: "เวลาและการลา" },
   { href: "/calendar", label: "ปฏิทิน", icon: CalendarRange, group: "เวลาและการลา" },
 
   // งานและการจอง

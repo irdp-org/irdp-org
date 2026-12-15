@@ -199,7 +199,7 @@ export function FieldRequestSheet({
         onInteractOutside={(e) => e.preventDefault()}
       >
         <SheetHeader>
-          <SheetTitle>{existing ? "แก้ไขคำขอ" : "ยื่นคำขอนอกสถานที่ / WFH / OT"}</SheetTitle>
+          <SheetTitle>{existing ? "แก้ไขคำขอ" : "ยื่นคำขอนอกสถานที่ / WFH / นอกเวลา"}</SheetTitle>
         </SheetHeader>
 
         <div className="flex flex-col gap-4 px-4 pb-4">
@@ -275,7 +275,7 @@ export function FieldRequestSheet({
           {wfhConflict && (
             <div className="flex items-start gap-2 rounded-xl bg-warning/10 px-3 py-2.5 text-sm text-foreground">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-              <span>วันนี้มี WFH ที่อนุมัติแล้ว — ยื่นนอกสถานที่/OT ซ้ำไม่ได้ (ระบบจะปฏิเสธถ้าฝืนยื่น)</span>
+              <span>วันนี้มี WFH ที่อนุมัติแล้ว — ยื่นนอกสถานที่/นอกเวลา ซ้ำไม่ได้ (ระบบจะปฏิเสธถ้าฝืนยื่น)</span>
             </div>
           )}
 
@@ -300,12 +300,12 @@ export function FieldRequestSheet({
             <div className="flex flex-col gap-1 rounded-xl bg-surface px-3 py-2 text-sm">
               {otPreview.ot_hours > 0 ? (
                 <span className="text-foreground">
-                  OT โดยประมาณ {otPreview.ot_hours} ชม.
+                  นอกเวลาโดยประมาณ {otPreview.ot_hours} ชม.
                   {otPreview.x1_5_hours > 0 && ` (×1.5: ${otPreview.x1_5_hours} ชม.)`}
                   {otPreview.x3_hours > 0 && ` (×3: ${otPreview.x3_hours} ชม.)`}
                 </span>
               ) : (
-                <span className="text-muted-foreground">ไม่มี OT จากช่วงเวลานี้</span>
+                <span className="text-muted-foreground">ไม่มีชั่วโมงนอกเวลาจากช่วงเวลานี้</span>
               )}
               {weeklyPreview && (
                 <span className={weeklyTotal > 36 ? "text-danger" : "text-muted-foreground"}>

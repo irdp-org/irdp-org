@@ -68,7 +68,7 @@ export type OwnFieldRequest = {
 const FIELD_TYPE_LABELS_FULL: Record<string, string> = {
   offsite: "ปฏิบัติงานนอกสถานที่",
   wfh: "ทำงานที่บ้าน (WFH)",
-  ot: "ล่วงเวลา (OT)",
+  ot: "ปฏิบัติงานนอกเวลา",
 };
 
 const STATUS_VARIANT: Record<RequestStatusT, "default" | "secondary" | "destructive" | "outline"> = {
@@ -169,7 +169,7 @@ export function FieldRequestsClient({
           <CardContent className="flex flex-col gap-3">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <SummaryTile label="นอกสถานที่" value={countType("offsite")} unit="ครั้ง" />
-              <SummaryTile label="ปฏิบัติงานนอกเวลา" value={countType("ot")} unit="ครั้ง" hint={otHoursYear > 0 ? `OT รวม ${Math.round(otHoursYear * 10) / 10} ชม.` : undefined} />
+              <SummaryTile label="ปฏิบัติงานนอกเวลา" value={countType("ot")} unit="ครั้ง" hint={otHoursYear > 0 ? `นอกเวลารวม ${Math.round(otHoursYear * 10) / 10} ชม.` : undefined} />
               <SummaryTile label="WFH" value={countType("wfh")} unit="ครั้ง" />
               <SummaryTile label="รออนุมัติ" value={pendingYear} unit="รายการ" />
             </div>
@@ -248,7 +248,7 @@ export function FieldRequestsClient({
             },
             {
               key: "ot_hours",
-              label: "OT ชม.",
+              label: "ชม.นอกเวลา",
               sortValue: (r) => r.ot_hours ?? 0,
               render: (r) => <span className="text-foreground">{r.ot_hours ? `${r.ot_hours} ชม.` : "-"}</span>,
             },
@@ -387,7 +387,7 @@ export function FieldRequestsClient({
                 )}
                 {detailItem.ot_hours != null && detailItem.ot_hours > 0 && (
                   <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">ชั่วโมง OT</span>
+                    <span className="text-muted-foreground">ชั่วโมงนอกเวลา</span>
                     <span className="font-medium text-foreground">{detailItem.ot_hours} ชม.</span>
                   </div>
                 )}

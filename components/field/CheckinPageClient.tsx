@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { MapPin, Home, Clock, CheckCircle2, LocateFixed, AlertTriangle, Plus } from "lucide-react";
+import { MapPin, Home, Clock, CheckCircle2, LocateFixed, AlertTriangle, Plus, Zap, Tag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { haversineDistanceMeters } from "@/lib/geo";
 import { compressImage } from "@/lib/image-compress";
-import { selfCheckIn, checkInOffsite } from "@/app/(app)/field/checkin-actions";
+import { selfCheckIn, checkInOffsite, quickCheckIn, labelCheckin } from "@/app/(app)/field/checkin-actions";
 
 export type CheckinRequest = {
   id: string;
@@ -35,12 +35,22 @@ export type CheckinRequest = {
 
 type LocationOption = { id: string; name: string; lat: number; lng: number; radius_m: number };
 
+/** A check-in taken "now, label later": time + GPS + photos, no request yet. */
+export type UnlabeledCheckin = {
+  id: string;
+  happened_at: string;
+  gps_lat: number | null;
+  gps_lng: number | null;
+  /** Requests already filed for the same day that have no check-in yet. */
+  candidates: { id: string; type: "offsite" | "wfh" | "ot"; location_name: string | null; status: string }[];
+};
+
 const TYPE_META: Record<
   "offsite" | "wfh" | "ot",
   { label: string; icon: typeof MapPin; color: string; bg: string }
 > = {
   offsite: { label: "ปฏิบัติงานนอกสถานที่", icon: MapPin, color: "text-orange-600", bg: "bg-orange-100" },
-  ot: { label: "ปฏิบัติงานนอกเวลา (OT)", icon: Clock, color: "text-purple-600", bg: "bg-purple-100" },
+  ot: { label: "ปฏิบัติงานนอกเวลา", icon: Clock, color: "text-purple-600", bg: "bg-purple-100" },
   wfh: { label: "ทำงานที่บ้าน (WFH)", icon: Home, color: "text-blue-600", bg: "bg-blue-100" },
 };
 
@@ -113,7 +123,7 @@ function GpsButton({ coords, locating, error, onRequest }: {
 function NewCheckinDialog({ locations }: { locations: LocationOption[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [type, setType] = useState<"offsite" | "wfh" | "ot" | null>(null);
+  const [type, setType] = useState<"offsite" | "wfh" | "ot" | "quick" | null>(null);
   const [locationId, setLocationId] = useState("");
   const [note, setNote] = useState("");
   const geo = useGeo();
@@ -131,8 +141,8 @@ function NewCheckinDialog({ locations }: { locations: LocationOption[] }) {
   const selectedLoc = locations.find((l) => l.id === locationId) ?? null;
   // GPS radius verification is required only for ปฏิบัติงานนอกสถานที่ (offsite).
   // For OT/WFH the GPS button still shows but is optional.
-  const gpsRequired = type === "offsite";
-  const mediaRequired = type === "offsite" || type === "ot";
+  const gpsRequired = type === "offsite" || type === "quick";
+  const mediaRequired = type === "offsite" || type === "ot" || type === "quick";
   const distance =
     type === "offsite" && geo.coords && selectedLoc
       ? haversineDistanceMeters(geo.coords.lat, geo.coords.lng, selectedLoc.lat, selectedLoc.lng)
@@ -162,11 +172,11 @@ function NewCheckinDialog({ locations }: { locations: LocationOption[] }) {
         fd.set("lat", String(geo.coords.lat));
         fd.set("lng", String(geo.coords.lng));
       }
-      if (type !== "wfh") fd.set("locationId", locationId);
+      if (type !== "wfh" && type !== "quick") fd.set("locationId", locationId);
       if (selfie instanceof File && selfie.size > 0) fd.set("selfie", await compressImage(selfie));
       if (photo) fd.append("photos", await compressImage(photo));
 
-      const res = await selfCheckIn(fd);
+      const res = type === "quick" ? await quickCheckIn(fd) : await selfCheckIn(fd);
       if ("error" in res && res.error) { setError(res.error); return; }
       setOpen(false);
       reset();
@@ -181,9 +191,13 @@ function NewCheckinDialog({ locations }: { locations: LocationOption[] }) {
       </Button>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{type ? TYPE_META[type].label : "เลือกประเภทการปฏิบัติงาน"}</DialogTitle>
+          <DialogTitle>{type === "quick" ? "เช็คอินก่อน — ระบุประเภททีหลัง" : type ? TYPE_META[type].label : "เลือกประเภทการปฏิบัติงาน"}</DialogTitle>
           <DialogDescription>
-            {type ? "ขอตำแหน่ง GPS แล้วบันทึกเช็คอิน" : "เลือกว่าคุณกำลังจะทำงานแบบใด"}
+            {type === "quick"
+              ? "บันทึกเวลา ตำแหน่ง และรูปไว้เลย แล้วค่อยบอกว่าเป็นงานประเภทไหนภายหลัง (ภายใน 7 วัน)"
+              : type
+                ? "ขอตำแหน่ง GPS แล้วบันทึกเช็คอิน"
+                : "เลือกว่าคุณกำลังจะทำงานแบบใด"}
           </DialogDescription>
         </DialogHeader>
 
@@ -206,6 +220,19 @@ function NewCheckinDialog({ locations }: { locations: LocationOption[] }) {
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => setType("quick")}
+              className="flex items-center gap-3 rounded-xl border border-dashed border-primary/40 bg-primary/5 px-4 py-3 text-left hover:bg-primary/10"
+            >
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10">
+                <Zap className="h-5 w-5 text-primary" />
+              </div>
+              <span className="flex flex-col">
+                <span className="text-sm font-medium text-foreground">เช็คอินก่อน ระบุประเภททีหลัง</span>
+                <span className="text-xs text-muted-foreground">เหมาะตอนรีบ หรือยังไม่ได้ยื่นคำขอ</span>
+              </span>
+            </button>
           </div>
         )}
 
@@ -255,16 +282,18 @@ function NewCheckinDialog({ locations }: { locations: LocationOption[] }) {
               <input type="file" name="photos" accept="image/*" capture="environment" className="text-sm" />
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <Label>หมายเหตุ{type === "wfh" ? " *" : ""}</Label>
-              <textarea
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                rows={2}
-                placeholder="รายละเอียดงาน..."
-                className="rounded-lg border border-input bg-background px-3 py-2 text-sm resize-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              />
-            </div>
+            {type !== "quick" && (
+              <div className="flex flex-col gap-1.5">
+                <Label>หมายเหตุ{type === "wfh" ? " *" : ""}</Label>
+                <textarea
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  rows={2}
+                  placeholder="รายละเอียดงาน..."
+                  className="rounded-lg border border-input bg-background px-3 py-2 text-sm resize-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              </div>
+            )}
 
             {error && <p className="text-sm text-danger">{error}</p>}
 
@@ -383,8 +412,7 @@ function RecordCard({ req }: { req: CheckinRequest }) {
   const m = TYPE_META[req.type];
   const inCi = req.checkins.find((c) => c.kind === "in");
   const outCi = req.checkins.find((c) => c.kind === "out");
-  const locked = req.status === "approved";
-  const CheckControl = ({ kind }: { kind: "in" | "out" }) => <CheckDialog req={req} kind={kind} />;
+  const approved = req.status === "approved";
 
   return (
     <div className="flex flex-col gap-3 rounded-2xl border border-border bg-white p-4 shadow-sm">
@@ -397,7 +425,7 @@ function RecordCard({ req }: { req: CheckinRequest }) {
           {req.location_name && <p className="text-xs text-muted-foreground">{req.location_name}</p>}
           {req.reason && <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2">{req.reason}</p>}
         </div>
-        {locked && <span className="shrink-0 rounded-full bg-green-100 px-2 py-0.5 text-[10px] font-semibold text-green-700">อนุมัติแล้ว</span>}
+        {approved && <span className="shrink-0 rounded-full bg-green-100 px-2 py-0.5 text-[10px] font-semibold text-green-700">อนุมัติแล้ว</span>}
       </div>
 
       <div className="grid grid-cols-2 gap-2">
@@ -407,12 +435,8 @@ function RecordCard({ req }: { req: CheckinRequest }) {
             <CheckCircle2 className="h-4 w-4" />
             เช็คอิน {formatTime(inCi.happened_at)}
           </div>
-        ) : locked ? (
-          <div className="flex items-center justify-center rounded-xl bg-surface px-3 py-3 text-sm text-muted-foreground">
-            ยังไม่เช็คอิน
-          </div>
         ) : (
-          <CheckControl kind="in" />
+          <CheckDialog req={req} kind="in" />
         )}
 
         {/* Check-out */}
@@ -421,14 +445,184 @@ function RecordCard({ req }: { req: CheckinRequest }) {
             <CheckCircle2 className="h-4 w-4" />
             เช็คเอาท์ {formatTime(outCi.happened_at)}
           </div>
-        ) : locked || !inCi ? (
+        ) : !inCi ? (
           <div className="flex items-center justify-center rounded-xl bg-surface px-3 py-3 text-sm text-muted-foreground">
-            {locked ? "ปิดแล้ว" : "รอเช็คอินก่อน"}
+            รอเช็คอินก่อน
           </div>
         ) : (
-          <CheckControl kind="out" />
+          <CheckDialog req={req} kind="out" />
         )}
       </div>
+    </div>
+  );
+}
+
+// ── Quick check-ins waiting for a type ───────────────────────────────────────
+function LabelDialog({ item, locations }: { item: UnlabeledCheckin; locations: LocationOption[] }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<"new" | "existing">(item.candidates.length ? "existing" : "new");
+  const [requestId, setRequestId] = useState(item.candidates[0]?.id ?? "");
+  const [type, setType] = useState<"offsite" | "ot" | "wfh">("offsite");
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  // Suggest the work location the check-in was taken at (nearest one within its radius).
+  const nearest = (() => {
+    if (item.gps_lat == null || item.gps_lng == null) return "";
+    let best: { id: string; d: number } | null = null;
+    for (const l of locations) {
+      const d = haversineDistanceMeters(item.gps_lat, item.gps_lng, l.lat, l.lng);
+      if (d <= l.radius_m && (!best || d < best.d)) best = { id: l.id, d };
+    }
+    return best?.id ?? "";
+  })();
+  const [locationId, setLocationId] = useState(nearest);
+
+  const loc = locations.find((l) => l.id === locationId) ?? null;
+  const distance =
+    type === "offsite" && loc && item.gps_lat != null && item.gps_lng != null
+      ? haversineDistanceMeters(item.gps_lat, item.gps_lng, loc.lat, loc.lng)
+      : null;
+  const outside = distance !== null && loc !== null && distance > loc.radius_m;
+
+  function submit() {
+    setError(null);
+    if (mode === "new" && type !== "wfh" && !locationId) { setError("กรุณาเลือกสถานที่"); return; }
+    if (mode === "existing" && !requestId) { setError("กรุณาเลือกคำขอ"); return; }
+    startTransition(async () => {
+      const fd = new FormData();
+      fd.set("checkinId", item.id);
+      fd.set("mode", mode);
+      if (mode === "existing") fd.set("requestId", requestId);
+      else {
+        fd.set("type", type);
+        fd.set("note", note);
+        if (type !== "wfh") fd.set("locationId", locationId);
+      }
+      const res = await labelCheckin(fd);
+      if (res && "error" in res && res.error) { setError(res.error); return; }
+      setOpen(false);
+      router.refresh();
+    });
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) setError(null); }}>
+      <Button type="button" size="sm" className="gap-1.5" onClick={() => setOpen(true)}>
+        <Tag className="h-3.5 w-3.5" /> ระบุประเภท
+      </Button>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>ระบุประเภทงานของเช็คอิน {formatTime(item.happened_at)} น.</DialogTitle>
+          <DialogDescription>เวลา ตำแหน่ง และรูปที่บันทึกไว้ตอนเช็คอินจะถูกใช้เป็นหลักฐานของรายการนี้</DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-4">
+          {item.candidates.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <Label>ผูกกับ</Label>
+              <select
+                value={mode === "existing" ? requestId : "__new"}
+                onChange={(e) => {
+                  if (e.target.value === "__new") setMode("new");
+                  else { setMode("existing"); setRequestId(e.target.value); }
+                }}
+                className="rounded-lg border border-input bg-background px-3 py-2.5 text-sm"
+              >
+                {item.candidates.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    คำขอที่ยื่นไว้: {TYPE_META[c.type].label}{c.location_name ? ` · ${c.location_name}` : ""}{c.status === "approved" ? " (อนุมัติแล้ว)" : ""}
+                  </option>
+                ))}
+                <option value="__new">สร้างรายการใหม่จากเช็คอินนี้</option>
+              </select>
+            </div>
+          )}
+
+          {mode === "new" && (
+            <>
+              <div className="flex flex-col gap-1.5">
+                <Label>ประเภท</Label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(["offsite", "ot", "wfh"] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setType(t)}
+                      className={`rounded-lg border px-2 py-2 text-xs font-medium ${type === t ? "border-primary bg-primary/10 text-primary" : "border-border bg-surface text-foreground"}`}
+                    >
+                      {t === "offsite" ? "นอกสถานที่" : t === "ot" ? "นอกเวลา" : "WFH"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {type !== "wfh" && (
+                <div className="flex flex-col gap-1.5">
+                  <Label>สถานที่ *</Label>
+                  <select
+                    value={locationId}
+                    onChange={(e) => setLocationId(e.target.value)}
+                    className="rounded-lg border border-input bg-background px-3 py-2.5 text-sm"
+                  >
+                    <option value="">— เลือกสถานที่ —</option>
+                    {locations.map((l) => (
+                      <option key={l.id} value={l.id}>{l.name}</option>
+                    ))}
+                  </select>
+                  {nearest && locationId === nearest && (
+                    <p className="text-xs text-muted-foreground">เลือกให้จากตำแหน่งที่เช็คอิน</p>
+                  )}
+                  {distance !== null && loc && (
+                    <div className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm ${outside ? "bg-danger/10 text-danger" : "bg-success/10 text-success"}`}>
+                      {outside ? <AlertTriangle className="h-4 w-4 shrink-0" /> : <CheckCircle2 className="h-4 w-4 shrink-0" />}
+                      <span>ห่างจาก{loc.name} {Math.round(distance)} ม. (รัศมี {loc.radius_m} ม.){outside && " — อยู่นอกรัศมี!"}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+              <div className="flex flex-col gap-1.5">
+                <Label>หมายเหตุ</Label>
+                <textarea
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  rows={2}
+                  placeholder="รายละเอียดงาน..."
+                  className="rounded-lg border border-input bg-background px-3 py-2 text-sm resize-none"
+                />
+              </div>
+            </>
+          )}
+
+          {error && <p className="text-sm text-danger">{error}</p>}
+          <Button type="button" onClick={submit} disabled={isPending}>
+            {isPending ? "กำลังบันทึก..." : "บันทึก"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function UnlabeledCheckins({ items, locations }: { items: UnlabeledCheckin[]; locations: LocationOption[] }) {
+  if (items.length === 0) return null;
+  const dayLabel = (iso: string) =>
+    new Date(iso).toLocaleDateString("th-TH", { day: "numeric", month: "short", timeZone: "Asia/Bangkok" });
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm font-medium text-muted-foreground">เช็คอินที่ยังไม่ระบุประเภทงาน</p>
+      {items.map((it) => (
+        <div key={it.id} className="flex items-center gap-3 rounded-2xl border border-dashed border-primary/40 bg-primary/5 p-4">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10">
+            <Zap className="h-5 w-5 text-primary" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold text-foreground">เช็คอิน {formatTime(it.happened_at)} น.</p>
+            <p className="text-xs text-muted-foreground">{dayLabel(it.happened_at)} · มีตำแหน่งและรูปแล้ว รอระบุประเภท</p>
+          </div>
+          <LabelDialog item={it} locations={locations} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -436,13 +630,17 @@ function RecordCard({ req }: { req: CheckinRequest }) {
 export function CheckinPageClient({
   requests,
   locations,
+  unlabeled,
 }: {
   requests: CheckinRequest[];
   locations: LocationOption[];
+  unlabeled: UnlabeledCheckin[];
 }) {
   return (
     <div className="flex flex-col gap-4">
       <NewCheckinDialog locations={locations} />
+
+      <UnlabeledCheckins items={unlabeled} locations={locations} />
 
       {requests.length > 0 && (
         <div className="flex flex-col gap-3">

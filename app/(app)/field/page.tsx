@@ -210,7 +210,7 @@ export default async function FieldPage({
 
   return (
     <div>
-      <PageHeader title="นอกสถานที่ / OT / WFH" description="เช็คอินนอกสถานที่ ขอ OT และ Work from Anywhere" />
+      <PageHeader title="นอกสถานที่ / เวลา / WFH" description="เช็คอินนอกสถานที่ ขอทำงานนอกเวลา และ Work from Anywhere" />
       <div className="px-4 md:px-6">
         <RequestTabs
           defaultTab={defaultTab}

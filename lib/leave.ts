@@ -2,6 +2,7 @@ import { eachDayOfInterval, format, isWeekend, parseISO } from "date-fns";
 import { fromZonedTime, formatInTimeZone } from "date-fns-tz";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { bkkDateKey, bkkTimeHHMM } from "@/lib/format-th";
 import type { Database } from "@/lib/database.types";
 
 const TZ = "Asia/Bangkok";
@@ -127,6 +128,57 @@ export async function computeLeaveHours(
   }
 
   return round2(firstDayHours + middleHours + lastDayHours);
+}
+
+export type LeaveDayShare = {
+  /** Bangkok calendar day, yyyy-MM-dd. */
+  date: string;
+  hours: number;
+  /** "เต็มวัน" or "13:00–17:00" — what to print for that day. */
+  label: string;
+};
+
+const isWeekendKey = (key: string) => {
+  const dow = new Date(`${key}T12:00:00+07:00`).getUTCDay();
+  // 12:00 Bangkok = 05:00 UTC, same calendar day → getUTCDay is the Bangkok weekday.
+  return dow === 0 || dow === 6;
+};
+
+/**
+ * Splits one leave request over the days it covers, with the same rule as
+ * computeLeaveHours: the first and last day are always counted (partial hours
+ * from the picked times); days between them count as full days (7.5h) unless
+ * they're a weekend or a holiday. `holidayKeys` = Bangkok yyyy-MM-dd of holidays.
+ * Used by the work diary so a 24–29 Dec leave shows on every leave day, not
+ * just the first.
+ */
+export function leaveDayShares(startAt: string, endAt: string, holidayKeys: Set<string>, totalHours?: number): LeaveDayShare[] {
+  const startKey = bkkDateKey(startAt);
+  const endKey = bkkDateKey(endAt);
+  const startTime = bkkTimeHHMM(startAt);
+  const endTime = bkkTimeHHMM(endAt);
+
+  if (startKey === endKey) {
+    const h = totalHours ?? round2(singleDayHours(startTime, endTime));
+    const whole = Math.abs(h - FULL_DAY_HOURS) < 0.01;
+    return [{ date: startKey, hours: h, label: whole ? "เต็มวัน" : `${startTime}–${endTime} น.` }];
+  }
+
+  const out: LeaveDayShare[] = [];
+  const firstHours = round2(singleDayHours(startTime, WORK_END));
+  out.push({ date: startKey, hours: firstHours, label: Math.abs(firstHours - FULL_DAY_HOURS) < 0.01 ? "เต็มวัน" : `${startTime}–${WORK_END} น.` });
+
+  const cur = new Date(`${startKey}T12:00:00+07:00`);
+  const last = new Date(`${endKey}T12:00:00+07:00`);
+  for (cur.setUTCDate(cur.getUTCDate() + 1); cur < last; cur.setUTCDate(cur.getUTCDate() + 1)) {
+    const key = bkkDateKey(cur);
+    if (isWeekendKey(key) || holidayKeys.has(key)) continue;
+    out.push({ date: key, hours: FULL_DAY_HOURS, label: "เต็มวัน" });
+  }
+
+  const lastHours = round2(singleDayHours(WORK_START, endTime));
+  out.push({ date: endKey, hours: lastHours, label: Math.abs(lastHours - FULL_DAY_HOURS) < 0.01 ? "เต็มวัน" : `${WORK_START}–${endTime} น.` });
+  return out;
 }
 
 /** "30 ชม. (4 วัน)" — hours plus the same amount in 7.5-hour working days,

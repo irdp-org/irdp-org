@@ -41,9 +41,13 @@ const PENDING_STATUS_BADGE: Partial<Record<RequestStatusT, string>> = {
 
 export type DiaryEntry = {
   id: string;
-  kind: "worklog" | "field" | "leave";
+  kind: "worklog" | "field" | "leave" | "task" | "it" | "activity" | "booking";
   typeLabel: string;
   timeLabel: string | null;
+  /** HH:mm used only to order the entries inside a day. */
+  sortKey?: string | null;
+  /** Check-in proof line, e.g. "เช็คอิน 10:00 น. · เช็คเอ้าท์ 17:02 น." */
+  evidence?: string | null;
   /** Raw HH:mm for the edit form (worklog entries only). */
   startTime?: string | null;
   endTime?: string | null;
@@ -68,6 +72,19 @@ const KIND_BADGE: Record<DiaryEntry["kind"], string> = {
   worklog: "bg-primary/10 text-primary",
   field: "bg-accent/20 text-accent-foreground",
   leave: "bg-warning/15 text-warning",
+  task: "bg-success/15 text-success",
+  it: "bg-danger/10 text-danger",
+  activity: "bg-primary/10 text-primary",
+  booking: "bg-muted text-muted-foreground",
+};
+
+export type DiarySummary = {
+  officeDays: number;
+  leaveDays: number;
+  offsite: number;
+  wfh: number;
+  activities: number;
+  tasksDone: number;
 };
 
 const todayStr = () => bkkDateKey(new Date());
@@ -248,6 +265,7 @@ export function WorkDiaryClient({
   days,
   totalWorkedHours,
   totalOtHours,
+  summary,
   canAcknowledge,
 }: {
   month: string;
@@ -258,6 +276,7 @@ export function WorkDiaryClient({
   days: DiaryDay[];
   totalWorkedHours: number;
   totalOtHours: number;
+  summary: DiarySummary;
   canAcknowledge: boolean;
 }) {
   const router = useRouter();
@@ -305,16 +324,30 @@ export function WorkDiaryClient({
         </Button>
       </form>
 
-      {/* Monthly total */}
-      <div className="flex flex-wrap gap-3 rounded-xl border border-border bg-surface px-4 py-3">
-        <div className="flex items-center gap-2 text-sm">
+      {/* Monthly summary */}
+      <div className="flex flex-wrap gap-x-5 gap-y-2 rounded-xl border border-border bg-surface px-4 py-3 text-sm">
+        <div className="flex items-center gap-2">
           <Clock className="h-4 w-4 text-primary" />
-          <span className="text-muted-foreground">{viewingName ? `${viewingName} — ` : ""}รวมชั่วโมงทำงานเดือนนี้</span>
+          <span className="text-muted-foreground">{viewingName ? `${viewingName} — ` : ""}ชั่วโมงทำงานที่บันทึก</span>
           <span className="font-semibold text-foreground">{totalWorkedHours} ชม.</span>
         </div>
+        {[
+          ["เข้าทำงาน", summary.officeDays, "วัน"],
+          ["ลา", summary.leaveDays, "วัน"],
+          ["นอกสถานที่", summary.offsite, "ครั้ง"],
+          ["WFH", summary.wfh, "ครั้ง"],
+          ["อบรม/กิจกรรม", summary.activities, "ครั้ง"],
+          ["งานที่เสร็จ", summary.tasksDone, "งาน"],
+        ]
+          .filter(([, n]) => Number(n) > 0)
+          .map(([label, n, unit]) => (
+            <div key={label as string} className="text-muted-foreground">
+              {label}: <span className="font-semibold text-foreground">{n} {unit}</span>
+            </div>
+          ))}
         {totalOtHours > 0 && (
-          <div className="text-sm text-muted-foreground">
-            OT: <span className="font-semibold text-foreground">{totalOtHours} ชม.</span>
+          <div className="text-muted-foreground">
+            นอกเวลา: <span className="font-semibold text-foreground">{totalOtHours} ชม.</span>
           </div>
         )}
       </div>
@@ -401,12 +434,13 @@ export function WorkDiaryClient({
                   <td className="px-3 py-2">
                     {e.projectName && <p className="text-xs text-primary">โครงการ: {e.projectName}</p>}
                     {e.detail && <p className="text-foreground">{e.detail}</p>}
+                    {e.evidence && <p className="text-xs text-muted-foreground">{e.evidence}</p>}
                     {e.attachmentUrl && (
                       <a href={e.attachmentUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs text-primary hover:underline w-fit">
                         <FileText className="h-3 w-3" /> เปิดไฟล์แนบ
                       </a>
                     )}
-                    {!e.projectName && !e.detail && !e.attachmentUrl && "-"}
+                    {!e.projectName && !e.detail && !e.attachmentUrl && !e.evidence && "-"}
                   </td>
                   {i === 0 && (
                     <td rowSpan={rowSpan} className="px-3 py-2">

@@ -117,7 +117,7 @@ export default async function TimelinePage({
 
   return (
     <div className="flex flex-col gap-4 pb-6">
-      <PageHeader title="ไทม์ไลน์รายบุคคล" description="สรุปการปฏิบัติงานรายวัน รวมวันทำงานปกติ นอกสถานที่ OT WFH และการลา" />
+      <PageHeader title="ไทม์ไลน์รายบุคคล" description="สรุปการปฏิบัติงานรายวัน รวมวันทำงานปกติ นอกสถานที่ นอกเวลา WFH และการลา" />
       <div className="px-4 md:px-6">
         <TimelineClient
           month={month}

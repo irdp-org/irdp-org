@@ -129,10 +129,11 @@ export async function GET(request: NextRequest) {
       .from("field_requests")
       .update({ planned_end: outAt.toISOString() })
       .eq("id", r.id)
+      .neq("status", "approved") // approved hours were decided at approval — never recompute them
       .is("planned_end", null);
     if (peError) errors.push(`planned_end ${r.id}: ${peError.message}`);
 
-    const label = r.type === "wfh" ? "WFH" : r.type === "ot" ? "OT" : "นอกสถานที่";
+    const label = r.type === "wfh" ? "WFH" : r.type === "ot" ? "นอกเวลา" : "นอกสถานที่";
     addMessage(r.employee_id, `${label} ${thDate(r.work_date)} → เช็คเอ้าท์ ${hhmm(outAt)} น.`);
   }
 

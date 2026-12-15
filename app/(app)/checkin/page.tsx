@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentEmployee } from "@/lib/auth";
 import { canEdit } from "@/lib/rbac";
 import { PageHeader } from "@/components/shell/PageHeader";
-import { CheckinPageClient } from "@/components/field/CheckinPageClient";
+import { CheckinPageClient, type UnlabeledCheckin } from "@/components/field/CheckinPageClient";
 import { ActivityCheckinList, type UpcomingActivity } from "@/components/field/ActivityCheckinList";
 import { QuickWorkCheckin } from "@/components/field/QuickWorkCheckin";
 import Link from "next/link";
@@ -75,6 +75,49 @@ export default async function CheckinPage() {
         .select("field_request_id, kind, happened_at")
         .in("field_request_id", requestIds)
     : { data: [] };
+
+  // Quick check-ins ("check in now, label later") from the last 8 days that
+  // still have no request. Candidates = requests the person filed for the same
+  // day that have no check-in yet, so the check-in can be attached to one.
+  const { data: looseRows } = await supabase
+    .from("attendance_checkins")
+    .select("id, happened_at, gps_lat, gps_lng")
+    .eq("employee_id", employee.id)
+    .eq("kind", "in")
+    .is("field_request_id", null)
+    .gte("happened_at", new Date(new Date().getTime() - 8 * 86_400_000).toISOString())
+    .order("happened_at", { ascending: false });
+  const looseDates = [...new Set((looseRows ?? []).map((c) => c.happened_at).map((t) => new Date(t).toLocaleDateString("en-CA", { timeZone: TZ })))];
+  const { data: sameDayRequests } = looseDates.length
+    ? await supabase
+        .from("field_requests")
+        .select("id, type, work_date, status, location_id")
+        .eq("employee_id", employee.id)
+        .in("work_date", looseDates)
+        .in("status", ["draft", "submitted", "returned", "approved"])
+    : { data: [] };
+  const sameDayIds = (sameDayRequests ?? []).map((r) => r.id);
+  const { data: sameDayIns } = sameDayIds.length
+    ? await supabase.from("attendance_checkins").select("field_request_id").eq("kind", "in").in("field_request_id", sameDayIds)
+    : { data: [] };
+  const hasIn = new Set((sameDayIns ?? []).map((c) => c.field_request_id));
+  const unlabeled: UnlabeledCheckin[] = (looseRows ?? []).map((c) => {
+    const day = new Date(c.happened_at).toLocaleDateString("en-CA", { timeZone: TZ });
+    return {
+      id: c.id,
+      happened_at: c.happened_at,
+      gps_lat: c.gps_lat,
+      gps_lng: c.gps_lng,
+      candidates: (sameDayRequests ?? [])
+        .filter((r) => r.work_date === day && !hasIn.has(r.id))
+        .map((r) => ({
+          id: r.id,
+          type: r.type as "offsite" | "wfh" | "ot",
+          location_name: r.location_id ? locationById.get(r.location_id)?.name ?? null : null,
+          status: r.status,
+        })),
+    };
+  });
 
   const enriched = (requests ?? []).map((r) => {
     const loc = r.location_id ? locationById.get(r.location_id) : null;
@@ -169,7 +212,7 @@ export default async function CheckinPage() {
 
         <ActivityCheckinList activities={upcomingActivities} canViewRoster={canEdit(employee.role)} />
 
-        <CheckinPageClient requests={enriched} locations={locationOptions} />
+        <CheckinPageClient requests={enriched} locations={locationOptions} unlabeled={unlabeled} />
 
         {/* Link to full field page */}
         <div className="text-center">

@@ -59,7 +59,7 @@ export async function decideFieldRequest(id: string, action: ApprovalAction, not
       type: `field_${action}`,
       title: NOTIFY_TITLE[action],
       body: `${FIELD_TYPE_LABELS_TH[row.type as "offsite" | "wfh" | "ot"] ?? row.type}${
-        row.ot_hours ? ` · OT ${row.ot_hours} ชม.` : ""
+        row.ot_hours ? ` · นอกเวลา ${row.ot_hours} ชม.` : ""
       }${note ? ` — ${note}` : ""}`,
       link: "/field",
     });

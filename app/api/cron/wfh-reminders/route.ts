@@ -74,7 +74,7 @@ export async function GET(request: NextRequest) {
         userId: req.employee_id,
         type: win.notifyType,
         title: `อย่าลืม${win.label} WFH`,
-        body: "กดเช็คอินในหน้านอกสถานที่/OT เพื่อบันทึกเวลาทำงานวันนี้",
+        body: "กดเช็คอินในหน้านอกสถานที่/เวลา เพื่อบันทึกเวลาทำงานวันนี้",
         link: "/field",
       });
       reminded++;

@@ -59,7 +59,7 @@ export async function GET(request: NextRequest) {
       userId: req.employee_id,
       type: "checkout_reminder",
       title: "ลืมเช็คเอ้าท์หรือเปล่า?",
-      body: "วันนี้คุณเช็คอินนอกสถานที่/OT ไว้แต่ยังไม่ได้เช็คเอ้าท์ — กดเช็คเอ้าท์ก่อนที่รายการจะไม่ครบ",
+      body: "วันนี้คุณเช็คอินนอกสถานที่/เวลา ไว้แต่ยังไม่ได้เช็คเอ้าท์ — กดเช็คเอ้าท์ก่อนที่รายการจะไม่ครบ",
       link: "/checkin",
     });
     alreadySentIds.add(req.employee_id);
