@@ -14,6 +14,7 @@ import { LEAVE_STATUS_LABELS_TH } from "@/lib/leave";
 import { MODE_LABELS, formatBaht } from "@/lib/travel";
 import { decideClaim, deleteClaim, generateTravelDoc } from "@/app/(app)/travel-expense/actions";
 import { GenerateDocButton } from "@/components/booking/GenerateDocButton";
+import { PrintFormLink } from "@/components/print/PrintFormLink";
 import type { RequestStatusT } from "@/lib/database.types";
 import type { TravelItem } from "./TravelExpenseClient";
 
@@ -205,6 +206,7 @@ export function TravelApprovalList({
                       <ExternalLink className="h-3.5 w-3.5" /> เปิดเอกสารที่สร้างไว้
                     </a>
                   )}
+                  <PrintFormLink href={`/print/travel/${detail.id}`} label="พิมพ์ใบรับรองแทนใบเสร็จ" />
                   <GenerateDocButton
                     id={detail.id}
                     generate={generateTravelDoc}

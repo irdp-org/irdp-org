@@ -11,6 +11,7 @@ import {
   ThumbsUp, MapPin, Bus, BarChart2, ShieldCheck, Briefcase,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee } from "@/lib/auth";
 import { isDeptHead, roleLabelTh } from "@/lib/rbac";
 import { LEAVE_LABELS_TH } from "@/lib/leave";
@@ -68,9 +69,13 @@ export async function PendingApprovalCard() {
   if (!canSeeApprovals) return null;
 
   const supabase = await createClient();
-  const [{ count: leaveCount }, { count: fieldCount }] = await Promise.all([
+  // ใบเบิกวัสดุ waiting for this person: their department's (not their own), or all for admin.
+  let reqQuery = createAdminClient().from("stock_requisitions").select("id", { count: "exact", head: true }).eq("status", "pending");
+  if (employee.role !== "admin") reqQuery = reqQuery.eq("department_id", employee.department_id ?? "").neq("requester_id", employee.id);
+  const [{ count: leaveCount }, { count: fieldCount }, { count: reqCount }] = await Promise.all([
     supabase.from("leave_requests").select("id", { count: "exact", head: true }).eq("status", "submitted"),
     supabase.from("field_requests").select("id", { count: "exact", head: true }).eq("status", "submitted"),
+    reqQuery,
   ]);
 
   return (
@@ -85,6 +90,11 @@ export async function PendingApprovalCard() {
         <Button asChild size="sm" variant="outline" className="self-start">
           <Link href="/leave?tab=approvals">ไปที่หน้าอนุมัติ</Link>
         </Button>
+        {!!reqCount && (
+          <Link href="/stock/requisition" className="text-sm text-primary">
+            ใบเบิกวัสดุรออนุมัติ {reqCount} ใบ →
+          </Link>
+        )}
       </CardContent>
     </Card>
   );

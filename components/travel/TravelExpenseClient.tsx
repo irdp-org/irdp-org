@@ -22,6 +22,7 @@ import {
   type TripTemplate,
 } from "@/app/(app)/travel-expense/actions";
 import { GenerateDocButton } from "@/components/booking/GenerateDocButton";
+import { PrintFormLink } from "@/components/print/PrintFormLink";
 import { compressImage } from "@/lib/image-compress";
 import type { RequestStatusT } from "@/lib/database.types";
 
@@ -304,6 +305,7 @@ export function TravelExpenseClient({
                       <ExternalLink className="h-3.5 w-3.5" /> เปิดเอกสารที่สร้างไว้
                     </a>
                   )}
+                  <PrintFormLink href={`/print/travel/${detail.id}`} label="พิมพ์ใบรับรองแทนใบเสร็จ" />
                   <GenerateDocButton
                     id={detail.id}
                     generate={generateTravelDoc}

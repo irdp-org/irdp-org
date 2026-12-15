@@ -34,7 +34,7 @@ export default async function StockPage() {
   // RLS (fn_can_use_stock) scopes these the same way — the check above is
   // just so the empty state reads correctly rather than looking like "no
   // items yet" for someone who simply isn't allowed on this page.
-  const [{ data: items }, { data: txRows }, { data: reqRows }, { data: jobRows }] = await Promise.all([
+  const [{ data: items }, { data: txRows }, { data: reqRows }, { data: jobRows }, { data: lineRows }] = await Promise.all([
     supabase.from("stock_items").select("id, name, unit, quantity_on_hand, category, spec, supplier, created_at").order("name"),
     supabase
       .from("stock_transactions")
@@ -43,10 +43,11 @@ export default async function StockPage() {
       .limit(2000),
     supabase
       .from("stock_requisitions")
-      .select("id, doc_no, requisition_date, requester_id, job_code, project, created_at")
+      .select("id, doc_no, requisition_date, requester_id, job_code, project, status, issued_at, created_at")
       .order("created_at", { ascending: false })
       .limit(100),
     supabase.from("stock_jobs").select("id, job_code, name, is_active").order("job_code", { ascending: false }),
+    supabase.from("stock_requisition_lines").select("requisition_id"),
   ]);
 
   // Everyone (active or not) for names in the history; active ones for the
@@ -56,15 +57,21 @@ export default async function StockPage() {
   const employeeOptions = (people ?? []).filter((p) => p.status === "active").map((p) => ({ id: p.id, full_name: p.full_name }));
 
   const docNoById = new Map((reqRows ?? []).map((r) => [r.id, r.doc_no]));
+  // Slips from 0074 on keep their lines in stock_requisition_lines (also while
+  // pending); older slips only have the deduct transactions they made.
   const lineCount = new Map<string, number>();
-  for (const t of txRows ?? []) if (t.requisition_id) lineCount.set(t.requisition_id, (lineCount.get(t.requisition_id) ?? 0) + 1);
+  for (const l of lineRows ?? []) lineCount.set(l.requisition_id, (lineCount.get(l.requisition_id) ?? 0) + 1);
+  const txCount = new Map<string, number>();
+  for (const t of txRows ?? []) if (t.requisition_id) txCount.set(t.requisition_id, (txCount.get(t.requisition_id) ?? 0) + 1);
   const requisitions: RequisitionRow[] = (reqRows ?? []).map((r) => ({
     id: r.id,
     doc_no: r.doc_no,
     requisition_date: r.requisition_date,
     requester_name: nameById.get(r.requester_id) ?? "—",
     job: [r.job_code, r.project].filter(Boolean).join(" · "),
-    lines: lineCount.get(r.id) ?? 0,
+    lines: lineCount.get(r.id) ?? txCount.get(r.id) ?? 0,
+    status: r.status,
+    issued: !!r.issued_at,
   }));
 
   const txByItem = new Map<string, StockTxRow[]>();

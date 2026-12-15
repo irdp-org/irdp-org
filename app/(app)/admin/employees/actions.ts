@@ -57,6 +57,10 @@ const employeeSchema = z.object({
   phone: z.string().optional(),
   deskPhone: z.string().optional(),
   printerCode: z.string().optional(),
+  lockerNo: z.string().optional(),
+  contractSickDays: z.string().optional(),
+  contractPersonalDays: z.string().optional(),
+  contractVacationDays: z.string().optional(),
   address: z.string().optional(),
   birthdate: z.string().optional(),
   status: z.enum(["active", "inactive"]).optional(),
@@ -90,6 +94,10 @@ function parseForm(formData: FormData) {
     phone: formData.get("phone") || undefined,
     deskPhone: formData.get("deskPhone") || undefined,
     printerCode: formData.get("printerCode") || undefined,
+    lockerNo: formData.get("lockerNo") ?? undefined,
+    contractSickDays: formData.get("contractSickDays") || undefined,
+    contractPersonalDays: formData.get("contractPersonalDays") || undefined,
+    contractVacationDays: formData.get("contractVacationDays") || undefined,
     address: formData.get("address") || undefined,
     birthdate: formData.get("birthdate") || undefined,
     status: formData.get("status") || undefined,
@@ -117,6 +125,66 @@ async function uploadAvatarFor(
   });
   if (error) return { error: error.message };
   return { path };
+}
+
+/** "" → null (= ตามระเบียบ); otherwise a non-negative number of days. */
+function contractDays(v: string | undefined): number | null | "invalid" {
+  const t = (v ?? "").trim();
+  if (!t) return null;
+  const n = Number(t);
+  return Number.isFinite(n) && n >= 0 && n <= 365 ? n : "invalid";
+}
+
+/**
+ * Locker keys are assets (category locker_key, tag "LK-<เลขตู้>") so handing
+ * them over keeps the same assign/return history as any other asset. HR types
+ * the locker number on the employee form; this keeps the asset side in sync:
+ * returns the key the person held before, creates the key asset on first use,
+ * and refuses if someone else still holds that locker.
+ */
+async function syncLocker(employeeId: string, lockerNo: string | undefined, actorId: string): Promise<{ error?: string }> {
+  if (lockerNo === undefined) return {};
+  const admin = createAdminClient();
+  const wanted = lockerNo.trim() ? `LK-${lockerNo.trim().replace(/^LK-/i, "")}` : null;
+  const { data: held } = await admin
+    .from("assets")
+    .select("id, asset_tag")
+    .eq("category", "locker_key")
+    .eq("current_holder_id", employeeId);
+  if ((held ?? []).some((a) => a.asset_tag === wanted) && (held ?? []).length === 1) return {};
+
+  let target: { id: string; current_holder_id: string | null } | null = null;
+  if (wanted) {
+    const { data: existing } = await admin.from("assets").select("id, current_holder_id").eq("asset_tag", wanted).maybeSingle();
+    if (existing?.current_holder_id && existing.current_holder_id !== employeeId) {
+      const { data: other } = await admin.from("employees").select("full_name").eq("id", existing.current_holder_id).maybeSingle();
+      return { error: `ล็อกเกอร์ ${wanted} มี ${other?.full_name ?? "คนอื่น"} ถืออยู่ — ให้คืนกุญแจก่อน` };
+    }
+    target = existing;
+  }
+
+  const now = new Date().toISOString();
+  for (const a of held ?? []) {
+    if (a.asset_tag === wanted) continue;
+    await admin.from("asset_assignments").update({ returned_at: now, status: "returned" }).eq("asset_id", a.id).is("returned_at", null);
+    await admin.from("assets").update({ status: "in_stock", current_holder_id: null }).eq("id", a.id);
+  }
+  if (!wanted) return {};
+
+  if (!target) {
+    const { data: created, error } = await admin
+      .from("assets")
+      .insert({ asset_tag: wanted, category: "locker_key", name: `กุญแจตู้ล็อกเกอร์ ${wanted}`, status: "in_stock" })
+      .select("id, current_holder_id")
+      .single();
+    if (error || !created) return { error: error?.message ?? "สร้างรายการกุญแจไม่สำเร็จ" };
+    target = created;
+  }
+  if (target.current_holder_id === employeeId) return {};
+  // HR hands the key over in person, so the hand-over counts as accepted.
+  await admin.from("asset_assignments").insert({ asset_id: target.id, employee_id: employeeId, assigned_by: actorId, accepted_at: now, status: "accepted" });
+  await admin.from("assets").update({ status: "assigned", current_holder_id: employeeId }).eq("id", target.id);
+  return {};
 }
 
 export async function createEmployee(formData: FormData) {
@@ -160,6 +228,9 @@ export async function createEmployee(formData: FormData) {
     if (up.path) await supabase.from("employees").update({ avatar_url: up.path }).eq("id", row.id);
   }
 
+  const locker = await syncLocker(row.id, parsed.data.lockerNo, employee.id);
+  if (locker.error) return { error: `บันทึกพนักงานแล้ว แต่${locker.error}` };
+
   revalidatePath("/admin/employees");
   return { ok: true };
 }
@@ -170,6 +241,11 @@ export async function updateEmployee(id: string, formData: FormData) {
 
   const parsed = parseForm(formData);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "ข้อมูลไม่ถูกต้อง" };
+
+  const sick = contractDays(parsed.data.contractSickDays);
+  const personal = contractDays(parsed.data.contractPersonalDays);
+  const vacation = contractDays(parsed.data.contractVacationDays);
+  if (sick === "invalid" || personal === "invalid" || vacation === "invalid") return { error: "สิทธิ์วันลาต้องเป็นตัวเลข 0–365 (เว้นว่าง = ตามระเบียบ)" };
 
   const supabase = await createClient();
 
@@ -186,6 +262,7 @@ export async function updateEmployee(id: string, formData: FormData) {
   const { error } = await supabase
     .from("employees")
     .update({
+      email: parsed.data.email.toLowerCase(),
       full_name: parsed.data.fullName,
       nickname: parsed.data.nickname || null,
       employee_code: parsed.data.employeeCode || null,
@@ -201,13 +278,24 @@ export async function updateEmployee(id: string, formData: FormData) {
       education: parsed.data.education ?? [],
       work_history: parsed.data.workHistory ?? [],
       training_history: parsed.data.trainingHistory ?? [],
+      contract_sick_days: sick,
+      contract_personal_days: personal,
+      contract_vacation_days: vacation,
       status: parsed.data.status ?? "active",
       ...(avatarPath ? { avatar_url: avatarPath } : {}),
     })
     .eq("id", id);
 
-  if (error) return { error: error.message };
+  if (error) return { error: error.message.includes("duplicate") ? "อีเมลนี้มีพนักงานคนอื่นใช้อยู่แล้ว" : error.message };
+
+  const locker = await syncLocker(id, parsed.data.lockerNo, employee.id);
+  if (locker.error) return { error: locker.error };
+
+  // Contract leave days / hire date feed the balance — recompute this year's.
+  await createAdminClient().rpc("fn_recompute_leave_balance", { p_emp: id, p_year: new Date().getFullYear() });
+
   revalidatePath("/admin/employees");
+  revalidatePath(`/admin/employees/${id}`);
   return { ok: true };
 }
 

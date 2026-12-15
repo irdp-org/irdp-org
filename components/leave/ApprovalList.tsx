@@ -35,6 +35,7 @@ import { splitAttachment, isImageUrl } from "@/lib/attachment-link";
 import { FileText } from "lucide-react";
 import { ClipboardList } from "lucide-react";
 import { GenerateDocButton } from "@/components/booking/GenerateDocButton";
+import { PrintFormLink } from "@/components/print/PrintFormLink";
 import { generateLeaveDoc } from "@/app/(app)/leave/actions";
 import type { RoleT, RequestStatusT, LeaveCodeT } from "@/lib/database.types";
 
@@ -393,6 +394,7 @@ export function ApprovalList({
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 <Badge variant={STATUS_VARIANT[r.status]}>{LEAVE_STATUS_LABELS_TH[r.status]}</Badge>
+                <PrintFormLink href={`/print/leave/${r.id}`} label="พิมพ์ใบลา" />
                 <GenerateDocButton id={r.id} generate={generateLeaveDoc} label="ออกใบลา" />
               </div>
             </div>
@@ -563,8 +565,11 @@ export function ApprovalList({
                 })()}
                 <ApprovalTrail entries={detail.trail} />
                 <div className="flex items-center justify-between border-t border-border pt-3">
-                  <span className="text-muted-foreground">ออกใบลา (Google Doc)</span>
-                  <GenerateDocButton id={detail.id} generate={generateLeaveDoc} label="ออกใบลา" />
+                  <span className="text-muted-foreground">ใบลา</span>
+                  <span className="flex items-center gap-1">
+                    <PrintFormLink href={`/print/leave/${detail.id}`} label="พิมพ์ใบลา" />
+                    <GenerateDocButton id={detail.id} generate={generateLeaveDoc} label="ออกใบลา (Google Doc)" />
+                  </span>
                 </div>
               </div>
             </>

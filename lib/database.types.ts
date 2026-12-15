@@ -965,7 +965,23 @@ export interface Database {
         job_code: string | null;
         project: string | null;
         note: string | null;
+        // 0074 — approval before goods are issued
+        status: "pending" | "approved" | "rejected" | "cancelled";
+        approver_id: string | null;
+        approved_at: string | null;
+        decision_note: string | null;
+        auto_approved: boolean;
+        requester_signed: boolean;
+        issued_at: string | null;
         created_at: string;
+      }>;
+      stock_requisition_lines: TableShape<{
+        id: string;
+        requisition_id: string;
+        item_id: string;
+        qty: number;
+        note: string | null;
+        sort_order: number;
       }>;
       assets: TableShape<{
         id: string;
@@ -1306,6 +1322,27 @@ export interface Database {
           p_lines: { item_id: string; qty: number; unit_price: number | null; total_price: number | null; note: string | null }[];
         };
         Returns: { id: string; doc_no: string }[];
+      };
+      fn_submit_requisition: {
+        Args: {
+          p_date: string;
+          p_requester_id: string;
+          p_job_code: string | null;
+          p_project: string | null;
+          p_note: string | null;
+          p_lines: { item_id: string; qty: number; note: string | null }[];
+        };
+        Returns: { id: string; doc_no: string }[];
+      };
+      fn_approve_requisition: {
+        Args: {
+          p_id: string;
+          p_approver: string;
+          p_auto: boolean;
+          p_note: string | null;
+          p_priced: { line_id: string; unit_price: number | null; total_price: number | null }[];
+        };
+        Returns: undefined;
       };
       fn_delete_stock_transaction: {
         Args: { p_tx_id: string };

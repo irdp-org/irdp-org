@@ -7,6 +7,8 @@ import { getCurrentEmployee, type Employee } from "@/lib/auth";
 import { bkkDateKey } from "@/lib/format-th";
 import type { Database } from "@/lib/database.types";
 import { fifoCost, type FifoTx } from "@/lib/stock-fifo";
+import { notify } from "@/lib/notify";
+import { approveRequisitionNow, resolveApprovers } from "@/lib/stock-requisition";
 
 // Stock Card fields follow the old "รายงานทะเบียนคุมวัสดุ (Stock Card)" form
 // (0069_stock_card.sql). Price is always PER UNIT including VAT ("ราคารวม VAT"
@@ -232,9 +234,11 @@ export async function saveStockJob(id: string | null, fd: FormData) {
   return { ok: true };
 }
 
-/** ใบเบิกวัสดุย่อย — one slip, one or more items. Each line is valued FIFO
- * and the whole slip is saved (and stock deducted) in one database
- * transaction: if any item is short, nothing is deducted. */
+/** ใบเบิกวัสดุย่อย — one slip, one or more items. Saving only SUBMITS the slip:
+ * the requester's department head approves it first (notified here), and
+ * stock is deducted — all lines at once, FIFO-valued — at approval
+ * (requisition-actions.ts). A head / exec requester, or a department with no
+ * head, is approved automatically (same rule as leave), which deducts now. */
 export async function createRequisition(fd: FormData) {
   const employee = await getCurrentEmployee();
   if (!employee) return { error: "unauthorized" };
@@ -253,26 +257,58 @@ export async function createRequisition(fd: FormData) {
   const date = str(fd, "date") ?? bkkDateKey(new Date());
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: "วันที่ไม่ถูกต้อง" };
 
-  const priced = [];
+  const admin = createAdminClient();
+  const { data: stockRows } = await admin.from("stock_items").select("id, name, quantity_on_hand").in("id", lines.map((l) => l.itemId));
   for (const l of lines) {
-    const { total, unit } = fifoCost(await itemHistory(l.itemId), Number(l.qty));
-    priced.push({ item_id: l.itemId, qty: Number(l.qty), unit_price: unit, total_price: unit == null ? null : total, note: l.note?.trim() || null });
+    const item = stockRows?.find((r) => r.id === l.itemId);
+    if (!item) return { error: "ไม่พบรายการสต๊อค" };
+    if (Number(l.qty) > item.quantity_on_hand) return { error: `${item.name} คงเหลือไม่พอ (เหลือ ${item.quantity_on_hand.toLocaleString()})` };
   }
+
+  const requesterId = str(fd, "requesterId") ?? employee.id;
+  const { data: requester } = await admin.from("employees").select("id, full_name, role, department_id").eq("id", requesterId).maybeSingle();
+  if (!requester) return { error: "ไม่พบผู้เบิก" };
 
   await rememberJob(str(fd, "jobCode"), str(fd, "project"), employee.id);
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("fn_create_requisition", {
+  const { data, error } = await supabase.rpc("fn_submit_requisition", {
     p_date: date,
-    p_requester_id: str(fd, "requesterId") ?? employee.id,
+    p_requester_id: requesterId,
     p_job_code: str(fd, "jobCode"),
     p_project: str(fd, "project"),
     p_note: str(fd, "note"),
-    p_lines: priced,
+    p_lines: lines.map((l) => ({ item_id: l.itemId, qty: Number(l.qty), note: l.note?.trim() || null })),
   });
   if (error) return { error: friendlyRpcError(error) };
   const row = Array.isArray(data) ? data[0] : null;
+  if (!row) return { error: "บันทึกใบเบิกไม่สำเร็จ" };
+
+  const approvers = await resolveApprovers(requester);
   revalidatePath("/stock");
-  return { ok: true as const, id: row?.id ?? null, docNo: row?.doc_no ?? null };
+
+  if (approvers.auto) {
+    const res = await approveRequisitionNow(row.id, requester.id, { auto: true, note: approvers.autoReason });
+    if (res.error) {
+      // Don't leave a phantom "pending" slip nobody can approve.
+      await admin.from("stock_requisitions").update({ status: "cancelled", decision_note: res.error }).eq("id", row.id);
+      return { error: `${res.error} (ยกเลิกใบเบิกเลขที่ ${row.doc_no} แล้ว)` };
+    }
+    return { ok: true as const, id: row.id, docNo: row.doc_no, status: "approved" as const, headNames: [] as string[] };
+  }
+
+  const { data: heads } = await admin.from("employees").select("id, full_name").in("id", approvers.headIds);
+  await Promise.allSettled(
+    (heads ?? []).map((h) =>
+      notify({
+        userId: h.id,
+        type: "stock_requisition_pending",
+        title: "มีใบเบิกวัสดุรออนุมัติ",
+        body: `${requester.full_name} · เลขที่ ${row.doc_no} · ${lines.length} รายการ`,
+        link: `/stock/requisition/${row.id}`,
+      })
+    )
+  );
+  return { ok: true as const, id: row.id, docNo: row.doc_no, status: "pending" as const, headNames: (heads ?? []).map((h) => h.full_name) };
 }
 
 /** Add/replace the attachment or fill in the doc / accounting refs on an

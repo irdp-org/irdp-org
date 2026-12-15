@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee } from "@/lib/auth";
 import { canEdit } from "@/lib/rbac";
 import { PageHeader } from "@/components/shell/PageHeader";
@@ -12,19 +13,22 @@ export default async function EmployeesAdminPage({ searchParams }: { searchParam
   if (!employee || !canEdit(employee.role)) redirect("/");
 
   const supabase = await createClient();
-  const [{ data: employees }, { data: departments }] = await Promise.all([
+  const [{ data: employees }, { data: departments }, { data: lockers }] = await Promise.all([
     supabase
       .from("employees")
       .select(
-        "id, email, full_name, nickname, employee_code, department_id, role, position, status, hire_date, phone, birthdate, avatar_url, address, desk_phone, education, work_history, training_history, printer_code"
+        "id, email, full_name, nickname, employee_code, department_id, role, position, status, hire_date, phone, birthdate, avatar_url, address, desk_phone, education, work_history, training_history, printer_code, contract_sick_days, contract_personal_days, contract_vacation_days"
       )
       .order("full_name"),
     supabase.from("departments").select("id, name").order("name"),
+    createAdminClient().from("assets").select("asset_tag, current_holder_id").eq("category", "locker_key").not("current_holder_id", "is", null),
   ]);
+  const lockerByEmployee = new Map((lockers ?? []).map((l) => [l.current_holder_id!, (l.asset_tag ?? "").replace(/^LK-/, "")]));
 
   const employeeRows: EmployeeRow[] = (employees ?? []).map((e) => ({
     ...e,
     avatarUrl: getAvatarUrl(e.avatar_url),
+    locker_no: lockerByEmployee.get(e.id) ?? null,
   }));
 
   return (

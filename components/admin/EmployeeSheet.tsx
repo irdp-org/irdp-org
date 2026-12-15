@@ -109,8 +109,6 @@ export function EmployeeSheet({
     if (avatarFile) formData.set("avatarFile", avatarFile);
     if (existing) {
       formData.set("status", status);
-      // email input is disabled (visual only) — re-inject the value so schema passes
-      formData.set("email", existing.email ?? "");
     }
 
     startTransition(async () => {
@@ -144,13 +142,12 @@ export function EmployeeSheet({
 
           <div className="flex flex-col gap-1.5">
             <Label>อีเมล (@irdp.org)</Label>
-            <Input
-              type="email"
-              name="email"
-              defaultValue={existing?.email}
-              disabled={!!existing}
-              required
-            />
+            <Input type="email" name="email" defaultValue={existing?.email} required />
+            {existing && (
+              <p className="text-xs text-muted-foreground">
+                เปลี่ยนได้ — คนที่เคยเข้าระบบแล้วยังล็อกอินด้วยบัญชีเดิมได้ตามปกติ
+              </p>
+            )}
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -218,9 +215,31 @@ export function EmployeeSheet({
             <Input name="deskPhone" placeholder="เช่น 02-XXX-XXXX ต่อ 101" defaultValue={existing?.desk_phone ?? ""} />
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <Label>รหัสเครื่องพิมพ์ประจำตัว</Label>
-            <Input name="printerCode" placeholder="รหัสที่ใช้สั่งพิมพ์/ถ่ายเอกสาร" defaultValue={existing?.printer_code ?? ""} />
+          <div className="flex flex-col gap-3 rounded-xl border border-border p-3">
+            <p className="text-xs font-medium text-muted-foreground">อุปกรณ์และสิทธิ์</p>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label>รหัสเครื่องพิมพ์</Label>
+                <Input name="printerCode" placeholder="รหัสสั่งพิมพ์/ถ่ายเอกสาร" defaultValue={existing?.printer_code ?? ""} />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label>เลขตู้ล็อกเกอร์</Label>
+                <Input name="lockerNo" placeholder="เช่น 12 (ว่าง = ไม่มี)" defaultValue={existing?.locker_no ?? ""} />
+              </div>
+            </div>
+            {existing && (
+              <>
+                <Label>สิทธิ์วันลาต่อปี (เว้นว่าง = ตามระเบียบ ใช้กับพนักงานสัญญาจ้าง)</Label>
+                <div className="grid grid-cols-3 gap-2">
+                  <Input name="contractVacationDays" inputMode="decimal" placeholder="พักร้อน" defaultValue={existing.contract_vacation_days ?? ""} />
+                  <Input name="contractSickDays" inputMode="decimal" placeholder="ป่วย" defaultValue={existing.contract_sick_days ?? ""} />
+                  <Input name="contractPersonalDays" inputMode="decimal" placeholder="กิจ" defaultValue={existing.contract_personal_days ?? ""} />
+                </div>
+              </>
+            )}
+            <p className="text-xs text-muted-foreground">
+              คอมและอุปกรณ์อื่นมอบ/รับคืนที่หน้า <a href="/admin/assets" className="text-primary underline">คลังทรัพย์สิน</a> · กุญแจล็อกเกอร์ระบบบันทึกเป็นทรัพย์สินให้อัตโนมัติ
+            </p>
           </div>
 
           <div className="flex flex-col gap-1.5">

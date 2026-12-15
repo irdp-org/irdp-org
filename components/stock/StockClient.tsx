@@ -60,6 +60,15 @@ export type RequisitionRow = {
   requester_name: string;
   job: string;
   lines: number;
+  status: "pending" | "approved" | "rejected" | "cancelled";
+  issued: boolean;
+};
+
+const REQ_STATUS: Record<RequisitionRow["status"], { label: string; cls: string }> = {
+  pending: { label: "รออนุมัติ", cls: "bg-amber-100 text-amber-700" },
+  approved: { label: "อนุมัติแล้ว", cls: "bg-success/10 text-success" },
+  rejected: { label: "ไม่อนุมัติ", cls: "bg-danger/10 text-danger" },
+  cancelled: { label: "ยกเลิก", cls: "bg-muted text-muted-foreground" },
 };
 
 type ReqLine = { itemId: string; qty: string; note: string };
@@ -160,7 +169,7 @@ export function StockClient({
   const [isPending, startTransition] = useTransition();
   const [reqOpen, setReqOpen] = useState(false);
   const [reqLines, setReqLines] = useState<ReqLine[]>([]);
-  const [createdSlip, setCreatedSlip] = useState<{ id: string; docNo: string } | null>(null);
+  const [createdSlip, setCreatedSlip] = useState<{ id: string; docNo: string; status: "pending" | "approved"; headNames: string[] } | null>(null);
   const [showAllSlips, setShowAllSlips] = useState(false);
   const [reqJob, setReqJob] = useState<JobValue>({ code: "", name: "" });
   const [adjJob, setAdjJob] = useState<JobValue>({ code: "", name: "" });
@@ -232,7 +241,7 @@ export function StockClient({
         setError(res.error);
         return;
       }
-      if ("id" in res && res.id && res.docNo) setCreatedSlip({ id: res.id, docNo: res.docNo });
+      if ("id" in res && res.id && res.docNo) setCreatedSlip({ id: res.id, docNo: res.docNo, status: res.status, headNames: res.headNames });
       setReqOpen(false);
       router.refresh();
     });
@@ -448,7 +457,15 @@ export function StockClient({
 
       {createdSlip && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-success/30 bg-success/10 px-3 py-2 text-sm">
-          <span>บันทึกใบเบิกเลขที่ <span className="font-semibold">{createdSlip.docNo}</span> และตัดสต๊อคแล้ว</span>
+          <span>
+            บันทึกใบเบิกเลขที่ <span className="font-semibold">{createdSlip.docNo}</span>{" "}
+            {createdSlip.status === "approved"
+              ? "— อนุมัติอัตโนมัติและตัดสต๊อคแล้ว"
+              : `— ส่งให้${createdSlip.headNames.length ? ` ${createdSlip.headNames.join(", ")} ` : "หัวหน้าฝ่าย"}อนุมัติแล้ว (ยังไม่ตัดสต๊อค จะตัดเมื่ออนุมัติ)`}
+          </span>
+          <a href={`/stock/requisition/${createdSlip.id}`} className="inline-flex items-center gap-1 font-medium text-primary">
+            ดูสถานะ
+          </a>
           <a href={`/print/stock-requisition/${createdSlip.id}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-primary">
             <Printer className="h-4 w-4" /> พิมพ์ใบเบิก
           </a>
@@ -472,8 +489,13 @@ export function StockClient({
               <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1.5">
                 <span className="font-medium">{r.doc_no}</span>
                 <span className="text-xs text-muted-foreground">{format(new Date(`${r.requisition_date}T12:00:00`), "d MMM yyyy", { locale: th })}</span>
+                <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${REQ_STATUS[r.status].cls}`}>{REQ_STATUS[r.status].label}</span>
+                {r.status === "approved" && !r.issued && <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">รอจ่ายของ</span>}
                 <span className="text-xs text-muted-foreground">{r.requester_name} · {r.lines} รายการ{r.job ? ` · ${r.job}` : ""}</span>
-                <a href={`/print/stock-requisition/${r.id}`} target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex items-center gap-1 text-xs text-primary">
+                <a href={`/stock/requisition/${r.id}`} className="ml-auto inline-flex items-center gap-1 text-xs text-primary">
+                  เปิด
+                </a>
+                <a href={`/print/stock-requisition/${r.id}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-primary">
                   <Printer className="h-3.5 w-3.5" /> พิมพ์
                 </a>
               </li>
@@ -664,10 +686,10 @@ export function StockClient({
               <Label>หมายเหตุ (ไม่บังคับ)</Label>
               <Input name="note" />
             </div>
-            <p className="text-xs text-muted-foreground">ผู้จ่ายวัสดุ: {currentEmployeeName} · บันทึกแล้วระบบออกเลขที่ใบเบิกและตัดสต๊อคทุกรายการพร้อมกัน</p>
+            <p className="text-xs text-muted-foreground">ผู้จ่ายวัสดุ: {currentEmployeeName} · บันทึกแล้วระบบออกเลขที่ใบเบิกและส่งให้หัวหน้าฝ่ายของผู้เบิกอนุมัติ — ตัดสต๊อคเมื่ออนุมัติ</p>
             {error && <p className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
             <DialogFooter>
-              <Button type="submit" disabled={isPending}>{isPending ? "กำลังบันทึก..." : "บันทึกใบเบิก"}</Button>
+              <Button type="submit" disabled={isPending}>{isPending ? "กำลังบันทึก..." : "ส่งใบเบิกให้อนุมัติ"}</Button>
             </DialogFooter>
           </form>
         </DialogContent>

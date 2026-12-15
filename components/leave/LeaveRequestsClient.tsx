@@ -34,6 +34,7 @@ import { LeaveRequestSheet } from "./LeaveRequestSheet";
 import { LEAVE_LABELS_TH, LEAVE_STATUS_LABELS_TH } from "@/lib/leave";
 import { cancelLeaveRequest, generateLeaveDoc } from "@/app/(app)/leave/actions";
 import { GenerateDocButton } from "@/components/booking/GenerateDocButton";
+import { PrintFormLink } from "@/components/print/PrintFormLink";
 import { CalendarDays } from "lucide-react";
 import type { LeaveCodeT } from "@/lib/database.types";
 
@@ -397,8 +398,11 @@ export function LeaveRequestsClient({
                         </div>
                       )}
                       <div className="flex items-center justify-between border-t border-border pt-3">
-                        <span className="text-sm text-muted-foreground">ออกใบลา (Google Doc)</span>
-                        <GenerateDocButton id={detailItem.id} generate={generateLeaveDoc} label="ออกใบลา" />
+                        <span className="text-sm text-muted-foreground">ใบลา</span>
+                        <span className="flex items-center gap-1">
+                          <PrintFormLink href={`/print/leave/${detailItem.id}`} label="พิมพ์ใบลา" />
+                          <GenerateDocButton id={detailItem.id} generate={generateLeaveDoc} label="ออกใบลา (Google Doc)" />
+                        </span>
                       </div>
                       {attachmentUrl && (
                         <div className="flex flex-col gap-2">

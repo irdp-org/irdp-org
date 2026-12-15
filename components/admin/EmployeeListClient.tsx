@@ -42,6 +42,11 @@ export type EmployeeRow = {
   address?: string | null;
   desk_phone?: string | null;
   printer_code?: string | null;
+  contract_sick_days?: number | null;
+  contract_personal_days?: number | null;
+  contract_vacation_days?: number | null;
+  /** Locker number (asset tag LK-<n> without the prefix) this person holds. */
+  locker_no?: string | null;
   education?: EducationEntry[] | null;
   work_history?: WorkHistoryEntry[] | null;
   training_history?: TrainingHistoryEntry[] | null;

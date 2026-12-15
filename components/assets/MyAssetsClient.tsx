@@ -22,6 +22,7 @@ import { EmptyState } from "@/components/shell/EmptyState";
 import { acceptAsset, returnAsset, generateAssetDoc } from "@/app/(app)/assets/actions";
 import { CATEGORIES } from "@/components/admin/AssetSheet";
 import { GenerateDocButton } from "@/components/booking/GenerateDocButton";
+import { PrintFormLink } from "@/components/print/PrintFormLink";
 
 export type MyAssignment = {
   id: string;
@@ -108,6 +109,7 @@ function AssetCard({ assignment, onAction }: { assignment: MyAssignment; onActio
           ) : (
             <Badge variant="default">รับแล้ว</Badge>
           )}
+          <PrintFormLink href={`/print/asset/${assignment.id}`} label="พิมพ์ใบรับ-คืน" />
           <GenerateDocButton id={assignment.id} generate={generateAssetDoc} label="ออกใบรับ-คืน" />
         </div>
       </div>
