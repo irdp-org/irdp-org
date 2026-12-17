@@ -17,6 +17,8 @@ import {
   MapPin,
   CheckCircle2,
   Paperclip,
+  MoreHorizontal,
+  ChevronDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -26,13 +28,16 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { EmptyState } from "@/components/shell/EmptyState";
 import { FieldRequestSheet } from "./FieldRequestSheet";
 import { RequestFilterBar } from "@/components/shared/RequestFilterBar";
 import { ApprovalSummary } from "@/components/shared/ApprovalSummary";
+import { ApprovalViewBar } from "@/components/shared/ApprovalViewBar";
 import { MY_ACTION_LABELS_TH, type MyApprovalAction, type TrailEntry } from "@/lib/my-approval-actions";
 import { ApprovalTrail } from "@/components/shared/ApprovalTrail";
 import { AttachmentList } from "@/components/shared/AttachmentList";
@@ -97,6 +102,9 @@ const CHECKIN_KIND_LABELS_TH: Record<CheckinKindT, string> = {
   wfh_evening: "เช็คอินเย็น",
 };
 
+const MENU_ITEM =
+  "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm text-foreground hover:bg-surface";
+
 function NoteDialog({
   label,
   icon: Icon,
@@ -135,32 +143,40 @@ function NoteDialog({
   );
 }
 
+/** Controlled so it can be opened from a card's ⋯ menu. */
 function CancelApprovedDialog({
-  exportedAt,
+  row,
+  onClose,
   onConfirm,
   disabled,
 }: {
-  exportedAt: string | null;
-  onConfirm: (reason: string) => void;
+  row: FieldApprovalQueueRow | null;
+  onClose: () => void;
+  onConfirm: (id: string, reason: string) => void;
   disabled?: boolean;
 }) {
   const [reason, setReason] = useState("");
+  const close = () => {
+    setReason("");
+    onClose();
+  };
   return (
-    <Dialog>
-      <DialogTrigger asChild>
-        <Button type="button" variant="destructive" size="sm" disabled={disabled}>
-          <Trash2 className="h-4 w-4" /> ยกเลิก (เฉพาะ admin/hr)
-        </Button>
-      </DialogTrigger>
+    <Dialog open={!!row} onOpenChange={(open) => !open && close()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>ยกเลิกคำขอที่อนุมัติแล้ว</DialogTitle>
+          {row && (
+            <DialogDescription>
+              {row.employee.full_name} · {FIELD_TYPE_LABELS_TH[row.type as "offsite" | "wfh" | "ot"] ?? row.type} ·{" "}
+              {formatThaiDate(new Date(row.work_date))}
+            </DialogDescription>
+          )}
         </DialogHeader>
-        {exportedAt && (
+        {row?.exported_at && (
           <div className="flex items-start gap-2 rounded-xl bg-warning/10 px-3 py-2.5 text-sm text-foreground">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
             <span>
-              คำขอนี้ถูกส่งออกให้การเงินไปแล้วเมื่อ {formatThaiDate(new Date(exportedAt))} {format(new Date(exportedAt), "HH:mm")} —
+              คำขอนี้ถูกส่งออกให้การเงินไปแล้วเมื่อ {formatThaiDate(new Date(row.exported_at))} {format(new Date(row.exported_at), "HH:mm")} —
               การยกเลิกตอนนี้จะไม่แก้ไขข้อมูลที่ส่งไปแล้วโดยอัตโนมัติ ต้องแจ้งฝ่ายการเงินเอง
             </span>
           </div>
@@ -174,8 +190,11 @@ function CancelApprovedDialog({
           <Button
             type="button"
             variant="destructive"
-            disabled={!reason.trim()}
-            onClick={() => onConfirm(reason)}
+            disabled={disabled || !reason.trim()}
+            onClick={() => {
+              if (row) onConfirm(row.id, reason);
+              close();
+            }}
           >
             ยืนยันยกเลิก
           </Button>
@@ -191,7 +210,7 @@ function CheckinSummary({ checkins, onEnlarge }: { checkins: FieldCheckinInfo[];
     <div className="flex flex-col gap-2 rounded-xl bg-background px-3 py-2">
       {checkins.map((c, i) => (
         <div key={i} className="flex flex-col gap-1 text-xs">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium text-foreground">{CHECKIN_KIND_LABELS_TH[c.kind]}</span>
             <span className="text-muted-foreground">{formatThaiDate(new Date(c.happened_at), { day: "numeric", month: "short" })} {format(new Date(c.happened_at), "HH:mm")}</span>
             {c.is_auto && <Badge variant="outline" className="border-warning/40 text-warning">อัตโนมัติ</Badge>}
@@ -234,6 +253,37 @@ function CheckinSummary({ checkins, onEnlarge }: { checkins: FieldCheckinInfo[];
   );
 }
 
+/** One line under a card that tells the approver what evidence exists —
+ * tap to open the photos and GPS details. */
+function EvidenceToggle({
+  checkins,
+  open,
+  onToggle,
+}: {
+  checkins: FieldCheckinInfo[];
+  open: boolean;
+  onToggle: () => void;
+}) {
+  if (checkins.length === 0) {
+    return <span className="text-xs text-muted-foreground">ยังไม่มีบันทึกเช็คอิน</span>;
+  }
+  const outside = checkins.some((c) => c.within_radius === false);
+  const inside = !outside && checkins.some((c) => c.within_radius === true);
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      className="flex w-fit items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-1 text-xs text-foreground hover:bg-border/40"
+    >
+      เช็คอิน {checkins.length} ครั้ง
+      {outside && <span className="font-medium text-danger">· มีนอกรัศมี</span>}
+      {inside && <span className="font-medium text-success">· ในรัศมี</span>}
+      <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
+    </button>
+  );
+}
+
 export function FieldApprovalList({
   rows,
   role,
@@ -249,14 +299,36 @@ export function FieldApprovalList({
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+
+  const canApprove = role === "dept_head" || role === "admin";
+  const isHr = role === "hr";
+  const isExec = role === "exec";
+  const canCancelApproved = role === "admin" || role === "hr";
+
+  /** Awaiting this person's own action: approve (dept_head/admin) or
+   * acknowledge (exec). HR only looks, so for them it is "still waiting on a head". */
+  const isWaitingForMe = (r: FieldApprovalQueueRow) =>
+    isExec
+      ? r.status === "approved" && !r.acknowledgements.some((a) => a.actor_id === currentEmployeeId)
+      : r.status === "submitted";
+  const pendingForMe = rows.filter(isWaitingForMe).length;
+  const waitingLabel = canApprove ? "รอฉันอนุมัติ" : isExec ? "รอฉันรับทราบ" : "รออนุมัติ";
+  const waitingChip = canApprove ? "รอฉัน" : isExec ? "รอรับทราบ" : "รออนุมัติ";
+  // Open on the work that is waiting; fall back to everything when nothing is.
+  const defaultView = pendingForMe > 0 ? "waiting" : "all";
+
   const [editing, setEditing] = useState<FieldApprovalQueueRow | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<FieldApprovalQueueRow | null>(null);
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const [openEvidence, setOpenEvidence] = useState<Record<string, boolean>>({});
+  const [panelOpen, setPanelOpen] = useState(false);
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [detail, setDetail] = useState<FieldApprovalQueueRow | null>(null);
   const [search, setSearch] = useState("");
   const [deptFilter, setDeptFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [mineFilter, setMineFilter] = useState("all");
+  const [mineFilter, setMineFilter] = useState(defaultView);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [sortBy, setSortBy] = useState<"created" | "mine" | "date">("created");
@@ -281,20 +353,6 @@ export function FieldApprovalList({
       router.refresh();
     });
   }
-
-  const canApprove = role === "dept_head" || role === "admin";
-  const isHr = role === "hr";
-  const isExec = role === "exec";
-  const canCancelApproved = role === "admin" || role === "hr";
-
-  /** Awaiting this person's own action: approve (dept_head/admin) or
-   * acknowledge (exec). Other roles only look, so nothing is theirs. */
-  const isWaitingForMe = (r: FieldApprovalQueueRow) =>
-    canApprove
-      ? r.status === "submitted"
-      : isExec
-        ? r.status === "approved" && !r.acknowledgements.some((a) => a.actor_id === currentEmployeeId)
-        : false;
 
   const filtered = rows
     .filter((r) => {
@@ -323,21 +381,27 @@ export function FieldApprovalList({
       return 0; // already newest-submitted first from the server
     });
 
-  const filtersActive =
-    !!search || deptFilter !== "all" || typeFilter !== "all" || statusFilter !== "all" || mineFilter !== "all" || !!from || !!to || sortBy !== "created";
+  // Filters tucked inside the collapsible panel (the view chips are separate).
+  const panelFiltersActive =
+    !!search || deptFilter !== "all" || typeFilter !== "all" || statusFilter !== "all" || !!from || !!to || sortBy !== "created";
+  const filtersActive = panelFiltersActive || mineFilter !== defaultView;
   function clearFilters() {
     setSearch("");
     setDeptFilter("all");
     setTypeFilter("all");
     setStatusFilter("all");
-    setMineFilter("all");
+    setMineFilter(defaultView);
     setFrom("");
     setTo("");
     setSortBy("created");
   }
-  const pendingForMe = rows.filter(isWaitingForMe).length;
-  const pendingLabel = canApprove ? "รอฉันอนุมัติ" : isExec ? "รอฉันรับทราบ" : "รออนุมัติ (ทั้งหมด)";
-  const pendingCount = canApprove || isExec ? pendingForMe : rows.filter((r) => r.status === "submitted").length;
+
+  const doneCount = rows.filter((r) => r.myAction).length;
+  const chips = [
+    { key: "waiting", label: waitingChip, count: pendingForMe },
+    { key: "all", label: "ทั้งหมด", count: rows.length },
+    ...(canApprove || isExec || doneCount > 0 ? [{ key: "done", label: "ที่ฉันทำแล้ว", count: doneCount }] : []),
+  ];
 
   if (rows.length === 0) {
     return <EmptyState icon={ClipboardList} title="ไม่มีคำขอในรายการนี้" />;
@@ -345,184 +409,262 @@ export function FieldApprovalList({
 
   return (
     <div className="flex flex-col gap-3">
-    <ApprovalSummary
-      rows={rows.map((r) => ({ requester: r.employee.full_name, my: r.myAction }))}
-      pendingLabel={pendingLabel}
-      pendingCount={pendingCount}
-    />
+      {/* What matters first: the requests waiting on me. */}
+      <ApprovalViewBar
+        chips={chips}
+        value={mineFilter}
+        onChange={setMineFilter}
+        panelOpen={panelOpen}
+        onTogglePanel={() => setPanelOpen((o) => !o)}
+        panelFiltersActive={panelFiltersActive}
+      />
 
-    <RequestFilterBar
-      search={search}
-      onSearch={setSearch}
-      searchPlaceholder="ค้นหาชื่อพนักงาน / สถานที่ / เหตุผล..."
-      selects={[
-        ...(departments.length > 0
-          ? [{ key: "dept", value: deptFilter, onChange: setDeptFilter, allLabel: "ทุกฝ่าย", options: departments.map((d) => ({ value: d.id, label: d.name })) }]
-          : []),
-        { key: "type", value: typeFilter, onChange: setTypeFilter, allLabel: "ทุกประเภท", options: Object.entries(FIELD_TYPE_LABELS_TH).map(([value, label]) => ({ value, label })) },
-        { key: "status", value: statusFilter, onChange: setStatusFilter, allLabel: "ทุกสถานะ", options: Object.entries(FIELD_STATUS_LABELS_TH).map(([value, label]) => ({ value, label })) },
-        {
-          key: "mine",
-          value: mineFilter,
-          onChange: setMineFilter,
-          allLabel: "ทุกรายการ",
-          options: [
-            ...(canApprove || isExec ? [{ value: "waiting", label: "รอฉันดำเนินการ" }] : []),
-            { value: "done", label: "ที่ฉันดำเนินการแล้ว" },
-            { value: "approved", label: "ที่ฉันอนุมัติ/รับทราบแล้ว" },
-            { value: "rejected", label: "ที่ฉันตีกลับ/ปฏิเสธ" },
-          ],
-        },
-      ]}
-      from={from}
-      to={to}
-      onFrom={setFrom}
-      onTo={setTo}
-      extra={
-        <div className="flex items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-sm">
-          <span className="text-xs text-muted-foreground">เรียง</span>
-          <select value={sortBy} onChange={(e) => setSortBy(e.target.value as typeof sortBy)} className="bg-transparent text-sm text-foreground outline-none">
-            <option value="created">ยื่นล่าสุด</option>
-            <option value="mine">ที่ฉันดำเนินการล่าสุด</option>
-            <option value="date">วันที่ปฏิบัติงานล่าสุด</option>
-          </select>
+      {panelOpen && (
+        <div className="flex flex-col gap-3">
+          <ApprovalSummary
+            rows={rows.map((r) => ({ requester: r.employee.full_name, my: r.myAction }))}
+            pendingLabel={waitingLabel}
+            pendingCount={pendingForMe}
+          />
+          <RequestFilterBar
+            search={search}
+            onSearch={setSearch}
+            searchPlaceholder="ค้นหาชื่อพนักงาน / สถานที่ / เหตุผล..."
+            selects={[
+              ...(departments.length > 0
+                ? [{ key: "dept", value: deptFilter, onChange: setDeptFilter, allLabel: "ทุกฝ่าย", options: departments.map((d) => ({ value: d.id, label: d.name })) }]
+                : []),
+              { key: "type", value: typeFilter, onChange: setTypeFilter, allLabel: "ทุกประเภท", options: Object.entries(FIELD_TYPE_LABELS_TH).map(([value, label]) => ({ value, label })) },
+              { key: "status", value: statusFilter, onChange: setStatusFilter, allLabel: "ทุกสถานะ", options: Object.entries(FIELD_STATUS_LABELS_TH).map(([value, label]) => ({ value, label })) },
+              {
+                key: "mine",
+                value: mineFilter,
+                onChange: setMineFilter,
+                allLabel: "ทุกรายการ",
+                options: [
+                  { value: "waiting", label: waitingLabel },
+                  { value: "done", label: "ที่ฉันดำเนินการแล้ว" },
+                  { value: "approved", label: "ที่ฉันอนุมัติ/รับทราบแล้ว" },
+                  { value: "rejected", label: "ที่ฉันตีกลับ/ปฏิเสธ" },
+                ],
+              },
+            ]}
+            from={from}
+            to={to}
+            onFrom={setFrom}
+            onTo={setTo}
+            extra={
+              <div className="flex items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-sm">
+                <span className="text-xs text-muted-foreground">เรียง</span>
+                <select value={sortBy} onChange={(e) => setSortBy(e.target.value as typeof sortBy)} className="bg-transparent text-sm text-foreground outline-none">
+                  <option value="created">ยื่นล่าสุด</option>
+                  <option value="mine">ที่ฉันดำเนินการล่าสุด</option>
+                  <option value="date">วันที่ปฏิบัติงานล่าสุด</option>
+                </select>
+              </div>
+            }
+            shown={filtered.length}
+            total={rows.length}
+            onClear={clearFilters}
+            active={filtersActive}
+          />
         </div>
-      }
-      shown={filtered.length}
-      total={rows.length}
-      onClear={clearFilters}
-      active={filtersActive}
-    />
+      )}
 
-    {filtered.length === 0 && <EmptyState icon={ClipboardList} title="ไม่พบรายการที่ตรงกับตัวกรอง" />}
-    <ul className="flex flex-col gap-2">
-      {filtered.map((r) => {
-        const iAcknowledged = r.acknowledgements.some((a) => a.actor_id === currentEmployeeId);
-        return (
-          <li key={r.id} className="flex flex-col gap-2 rounded-xl border border-border bg-surface px-4 py-3">
-            <div className="flex items-start justify-between gap-3">
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={() => setDetail(r)}
-                onKeyDown={(e) => e.key === "Enter" && setDetail(r)}
-                className="flex min-w-0 cursor-pointer flex-col gap-0.5 rounded-lg text-sm hover:opacity-80"
-                title="กดเพื่อดูรายละเอียด"
-              >
-                <span className="font-medium text-foreground">{r.employee.full_name}</span>
-                <span className="text-muted-foreground">
-                  {FIELD_TYPE_LABELS_TH[r.type as "offsite" | "wfh" | "ot"] ?? r.type}
-                  {r.location_name ? ` · ${r.location_name}` : ""} ·{" "}
-                  {formatThaiDate(new Date(r.work_date))}
-                  {r.planned_start && r.planned_end && (
-                    <>
-                      {" "}
-                      {format(new Date(r.planned_start), "HH:mm")}–{format(new Date(r.planned_end), "HH:mm")}
-                    </>
+      {filtered.length === 0 && (
+        <div className="flex flex-col items-center gap-2">
+          <EmptyState
+            icon={ClipboardList}
+            title={mineFilter === "waiting" && !panelFiltersActive ? `ไม่มีคำขอที่${waitingLabel}` : "ไม่พบรายการที่ตรงกับตัวกรอง"}
+          />
+          {mineFilter !== "all" && (
+            <Button type="button" variant="outline" size="sm" onClick={() => setMineFilter("all")}>
+              ดูคำขอทั้งหมด
+            </Button>
+          )}
+        </div>
+      )}
+
+      <ul className="flex flex-col gap-2">
+        {filtered.map((r) => {
+          const iAcknowledged = r.acknowledgements.some((a) => a.actor_id === currentEmployeeId);
+          const typeLabel = FIELD_TYPE_LABELS_TH[r.type as "offsite" | "wfh" | "ot"] ?? r.type;
+          // HR may fix dates/times until the request is approved; after that the DB only
+          // lets an admin touch it, so no pen is offered there.
+          const canEditRow = isHr && r.status !== "cancelled" && r.status !== "approved" && r.type !== "ot";
+          const canCancelRequest = canApprove && r.status === "submitted";
+          const canCancelApprovedRow = canCancelApproved && r.status === "approved";
+          const hasMenu = canCancelRequest || canCancelApprovedRow;
+          return (
+            <li key={r.id} className="flex flex-col gap-2.5 rounded-xl border border-border bg-surface px-4 py-3">
+              <div className="flex items-start justify-between gap-2">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setDetail(r)}
+                  onKeyDown={(e) => e.key === "Enter" && setDetail(r)}
+                  className="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 rounded-lg text-sm hover:opacity-80"
+                  title="กดเพื่อดูรายละเอียด"
+                >
+                  <span className="font-medium text-foreground">{r.employee.full_name}</span>
+                  <span className="text-foreground">
+                    {typeLabel}
+                    {r.location_name ?? r.location_text ? ` · ${r.location_name ?? r.location_text}` : ""}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {formatThaiDate(new Date(r.work_date))}
+                    {r.planned_start && r.planned_end && (
+                      <>
+                        {" · "}
+                        {format(new Date(r.planned_start), "HH:mm")}–{format(new Date(r.planned_end), "HH:mm")} น.
+                      </>
+                    )}
+                  </span>
+                  {r.ot_hours ? (
+                    <span className="text-xs text-muted-foreground">
+                      OT {r.ot_hours} ชม. (×1: {r.pay_x1_hours} · ×1.5: {r.pay_x15_hours} · ×3: {r.pay_x3_hours})
+                    </span>
+                  ) : null}
+                  {r.reason && <span className="line-clamp-2 text-xs text-muted-foreground">เหตุผล: {r.reason}</span>}
+                  <span className="text-xs text-muted-foreground">ยื่นเมื่อ {formatThaiDateTime(r.created_at)}</span>
+                  {r.myAction && (
+                    <span className="text-xs font-medium text-success">
+                      คุณ{MY_ACTION_LABELS_TH[r.myAction.action]}เมื่อ {formatThaiDateTime(r.myAction.created_at)}
+                    </span>
                   )}
-                </span>
-                {r.ot_hours ? (
-                  <span className="text-muted-foreground">
-                    OT {r.ot_hours} ชม. (×1: {r.pay_x1_hours} · ×1.5: {r.pay_x15_hours} · ×3: {r.pay_x3_hours})
-                  </span>
-                ) : null}
-                {r.reason && <span className="text-muted-foreground">เหตุผล: {r.reason}</span>}
-                <span className="text-xs text-muted-foreground">ยื่นเมื่อ {formatThaiDateTime(r.created_at)}</span>
-                {r.myAction && (
-                  <span className="text-xs font-medium text-success">
-                    คุณ{MY_ACTION_LABELS_TH[r.myAction.action]}เมื่อ {formatThaiDateTime(r.myAction.created_at)}
-                  </span>
-                )}
-                {r.attachments && r.attachments.length > 0 && (
-                  <div className="flex flex-col gap-0.5">
-                    {r.attachments.map((a, i) => (
-                      <a
-                        key={i}
-                        href={a.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="inline-flex items-center gap-1 text-primary hover:underline"
-                      >
-                        <Paperclip className="h-3.5 w-3.5 shrink-0" /> {a.name}
-                      </a>
-                    ))}
-                  </div>
-                )}
+                  {r.attachments && r.attachments.length > 0 && (
+                    <div className="flex flex-col gap-0.5">
+                      {r.attachments.map((a, i) => (
+                        <a
+                          key={i}
+                          href={a.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                        >
+                          <Paperclip className="h-3.5 w-3.5 shrink-0" /> {a.name}
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="flex shrink-0 items-center gap-0.5">
+                  <Badge variant={STATUS_VARIANT[r.status]}>{FIELD_STATUS_LABELS_TH[r.status]}</Badge>
+                  {canEditRow && (
+                    <button
+                      type="button"
+                      title="แก้ไขวัน-เวลา"
+                      aria-label={`แก้ไขวัน-เวลาของ ${r.employee.full_name}`}
+                      onClick={() => setEditing(r)}
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-border hover:text-primary"
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                  )}
+                  {hasMenu && (
+                    <Popover open={menuId === r.id} onOpenChange={(open) => setMenuId(open ? r.id : null)}>
+                      <PopoverTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label="เมนูเพิ่มเติม"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-border hover:text-foreground"
+                        >
+                          <MoreHorizontal className="h-4 w-4" />
+                        </button>
+                      </PopoverTrigger>
+                      <PopoverContent align="end" className="w-60 gap-0.5 p-1.5">
+                        {canCancelRequest && (
+                          <button
+                            type="button"
+                            className={MENU_ITEM}
+                            disabled={isPending}
+                            onClick={() => {
+                              setMenuId(null);
+                              decide(r.id, "cancel");
+                            }}
+                          >
+                            <Ban className="h-4 w-4" /> ยกเลิกคำขอนี้
+                          </button>
+                        )}
+                        {canCancelApprovedRow && (
+                          <button
+                            type="button"
+                            className={`${MENU_ITEM} text-danger hover:text-danger`}
+                            onClick={() => {
+                              setMenuId(null);
+                              setCancelTarget(r);
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4" /> ยกเลิกคำขอที่อนุมัติแล้ว
+                          </button>
+                        )}
+                      </PopoverContent>
+                    </Popover>
+                  )}
+                </div>
               </div>
-              <Badge variant={STATUS_VARIANT[r.status]}>{FIELD_STATUS_LABELS_TH[r.status]}</Badge>
-            </div>
 
-            <CheckinSummary checkins={r.checkins} onEnlarge={setLightbox} />
-
-            {r.status === "submitted" && canApprove && (
-              <div className="flex flex-wrap gap-2">
-                <Button type="button" size="sm" disabled={isPending} onClick={() => decide(r.id, "approve")}>
-                  <Check className="h-4 w-4" /> อนุมัติ
-                </Button>
-                <NoteDialog
-                  label="ตีกลับ"
-                  icon={Undo2}
-                  disabled={isPending}
-                  onConfirm={(note) => decide(r.id, "return", note)}
-                />
-                <NoteDialog
-                  label="ปฏิเสธ"
-                  icon={X}
-                  disabled={isPending}
-                  onConfirm={(note) => decide(r.id, "reject", note)}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={isPending}
-                  onClick={() => decide(r.id, "cancel")}
-                >
-                  <Ban className="h-4 w-4" /> ยกเลิก
-                </Button>
-              </div>
-            )}
-
-            {isHr && r.status !== "cancelled" && r.type !== "ot" && (
-              <Button type="button" variant="outline" size="sm" onClick={() => setEditing(r)}>
-                <Pencil className="h-4 w-4" /> แก้ไขวัน-เวลา
-              </Button>
-            )}
-
-            {canCancelApproved && r.status === "approved" && (
-              <CancelApprovedDialog
-                exportedAt={r.exported_at}
-                disabled={isPending}
-                onConfirm={(reason) => cancelApproved(r.id, reason)}
+              <EvidenceToggle
+                checkins={r.checkins}
+                open={!!openEvidence[r.id]}
+                onToggle={() => setOpenEvidence((o) => ({ ...o, [r.id]: !o[r.id] }))}
               />
-            )}
+              {openEvidence[r.id] && <CheckinSummary checkins={r.checkins} onEnlarge={setLightbox} />}
 
-            {isExec && r.status === "approved" && (
-              <div className="flex flex-col gap-1.5">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={iAcknowledged ? "outline" : "default"}
-                  disabled={isPending || iAcknowledged}
-                  onClick={() => acknowledge(r.id)}
-                >
-                  <ThumbsUp className="h-4 w-4" /> {iAcknowledged ? "รับทราบแล้ว" : "รับทราบ"}
-                </Button>
-                {r.acknowledgements.length > 0 && (
-                  <ul className="text-xs text-muted-foreground">
-                    {r.acknowledgements.map((a, i) => (
-                      <li key={i}>
-                        {a.actor_name} รับทราบเมื่อ {formatThaiDate(new Date(a.created_at))} {format(new Date(a.created_at), "HH:mm")}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-          </li>
-        );
-      })}
+              {r.status === "submitted" && canApprove && (
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" size="sm" className="min-w-28 flex-1" disabled={isPending} onClick={() => decide(r.id, "approve")}>
+                    <Check className="h-4 w-4" /> อนุมัติ
+                  </Button>
+                  <NoteDialog
+                    label="ตีกลับ"
+                    icon={Undo2}
+                    disabled={isPending}
+                    onConfirm={(note) => decide(r.id, "return", note)}
+                  />
+                  <NoteDialog
+                    label="ปฏิเสธ"
+                    icon={X}
+                    disabled={isPending}
+                    onConfirm={(note) => decide(r.id, "reject", note)}
+                  />
+                </div>
+              )}
+
+              {isExec && r.status === "approved" && (
+                <div className="flex flex-col gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={iAcknowledged ? "outline" : "default"}
+                    disabled={isPending || iAcknowledged}
+                    onClick={() => acknowledge(r.id)}
+                  >
+                    <ThumbsUp className="h-4 w-4" /> {iAcknowledged ? "รับทราบแล้ว" : "รับทราบ"}
+                  </Button>
+                  {r.acknowledgements.length > 0 && (
+                    <ul className="text-xs text-muted-foreground">
+                      {r.acknowledgements.map((a, i) => (
+                        <li key={i}>
+                          {a.actor_name} รับทราบเมื่อ {formatThaiDate(new Date(a.created_at))} {format(new Date(a.created_at), "HH:mm")}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      <CancelApprovedDialog
+        row={cancelTarget}
+        disabled={isPending}
+        onClose={() => setCancelTarget(null)}
+        onConfirm={cancelApproved}
+      />
 
       <Dialog open={!!detail} onOpenChange={(open) => !open && setDetail(null)}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
@@ -624,7 +766,6 @@ export function FieldApprovalList({
           )}
         </DialogContent>
       </Dialog>
-    </ul>
     </div>
   );
 }

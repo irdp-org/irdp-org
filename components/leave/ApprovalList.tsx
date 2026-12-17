@@ -16,8 +16,6 @@ import {
   Trash,
   MoreHorizontal,
   Printer,
-  ChevronDown,
-  SlidersHorizontal,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -44,6 +42,7 @@ import {
 import { LeaveExportPanel } from "./LeaveExportPanel";
 import { RequestFilterBar } from "@/components/shared/RequestFilterBar";
 import { ApprovalSummary } from "@/components/shared/ApprovalSummary";
+import { ApprovalViewBar } from "@/components/shared/ApprovalViewBar";
 import { MY_ACTION_LABELS_TH, type MyApprovalAction, type TrailEntry } from "@/lib/my-approval-actions";
 import { ApprovalTrail } from "@/components/shared/ApprovalTrail";
 import { splitAttachment, isImageUrl } from "@/lib/attachment-link";
@@ -349,41 +348,14 @@ export function ApprovalList({
   return (
     <div className="flex flex-col gap-3">
       {/* What matters first: the requests waiting on me. */}
-      <div className="flex flex-wrap items-center gap-2">
-        {chips.map((c) => {
-          const on = mineFilter === c.key;
-          return (
-            <button
-              key={c.key}
-              type="button"
-              onClick={() => setMineFilter(c.key)}
-              className={`flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm transition-colors ${
-                on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background text-foreground hover:bg-surface"
-              }`}
-            >
-              {c.label}
-              <span
-                className={`rounded-full px-1.5 text-xs ${
-                  on ? "bg-primary-foreground/20" : c.key === "waiting" && c.count > 0 ? "bg-warning/20 text-warning" : "bg-surface text-muted-foreground"
-                }`}
-              >
-                {c.count}
-              </span>
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => setPanelOpen((o) => !o)}
-          aria-expanded={panelOpen}
-          className="ml-auto flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground"
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5" />
-          ตัวกรองและสถิติ
-          {panelFiltersActive && <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-label="มีตัวกรองทำงานอยู่" />}
-          <ChevronDown className={`h-3.5 w-3.5 transition-transform ${panelOpen ? "rotate-180" : ""}`} />
-        </button>
-      </div>
+      <ApprovalViewBar
+        chips={chips}
+        value={mineFilter}
+        onChange={setMineFilter}
+        panelOpen={panelOpen}
+        onTogglePanel={() => setPanelOpen((o) => !o)}
+        panelFiltersActive={panelFiltersActive}
+      />
 
       {panelOpen && (
         <div className="flex flex-col gap-3">

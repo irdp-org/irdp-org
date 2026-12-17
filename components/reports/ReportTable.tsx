@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { LeaveRequestSheet } from "@/components/leave/LeaveRequestSheet";
+import { LEAVE_LABELS_TH } from "@/lib/leave";
+import { FIELD_TYPE_LABELS_TH } from "@/lib/ot";
 import type { LeaveCodeT } from "@/lib/database.types";
 
 /** Raw leave data behind a "ลา" row — what the admin/HR edit sheet needs. */
@@ -25,6 +27,8 @@ export type ReportLeaveInfo = {
 export type ReportRow = {
   id: string;
   category: "ลา" | "นอกสถานที่/OT/WFH";
+  /** Stable type code: sick | personal | vacation for leave, offsite | wfh | ot for field requests. */
+  typeKey: string;
   typeLabel: string;
   employeeName: string;
   deptName: string;
@@ -84,7 +88,8 @@ const isEditable = (r: ReportRow) => !!r.leave && r.leave.status !== "cancelled"
 
 export function ReportTable({ rows, canEdit = false }: { rows: ReportRow[]; canEdit?: boolean }) {
   const [q, setQ] = useState("");
-  const [category, setCategory] = useState<string>("all");
+  // "all" | "group:leave" | "group:field" | a specific typeKey (vacation, personal, sick, offsite, wfh, ot)
+  const [typeFilter, setTypeFilter] = useState<string>("all");
   const [status, setStatus] = useState<string>("all");
   const [selected, setSelected] = useState<ReportRow | null>(null);
   const [editing, setEditing] = useState<ReportRow | null>(null);
@@ -98,7 +103,13 @@ export function ReportTable({ rows, canEdit = false }: { rows: ReportRow[]; canE
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return rows.filter((r) => {
-      if (category !== "all" && r.category !== category) return false;
+      if (typeFilter === "group:leave") {
+        if (r.category !== "ลา") return false;
+      } else if (typeFilter === "group:field") {
+        if (r.category === "ลา") return false;
+      } else if (typeFilter !== "all" && r.typeKey !== typeFilter) {
+        return false;
+      }
       if (status !== "all" && r.status !== status) return false;
       if (dept !== "all" && r.deptName !== dept) return false;
       if (!needle) return true;
@@ -109,7 +120,7 @@ export function ReportTable({ rows, canEdit = false }: { rows: ReportRow[]; canE
         (r.detail ?? "").toLowerCase().includes(needle)
       );
     });
-  }, [rows, q, category, status, dept]);
+  }, [rows, q, typeFilter, status, dept]);
 
   return (
     <Card>
@@ -119,7 +130,7 @@ export function ReportTable({ rows, canEdit = false }: { rows: ReportRow[]; canE
       <CardContent className="flex flex-col gap-3">
         {/* Search + filters */}
         <div className="flex flex-wrap gap-2">
-          <div className="flex flex-1 min-w-[180px] items-center gap-1.5 rounded-md border border-input bg-background px-3 py-2 text-sm">
+          <div className="flex min-w-[180px] max-w-md flex-1 items-center gap-1.5 rounded-md border border-input bg-background px-3 py-2 text-sm">
             <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             <input
               value={q}
@@ -128,14 +139,26 @@ export function ReportTable({ rows, canEdit = false }: { rows: ReportRow[]; canE
               className="w-full bg-transparent outline-none"
             />
           </div>
+          {/* Type: any one kind of leave / field work, or a whole group. */}
           <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            aria-label="ประเภท"
             className="rounded-md border border-input bg-background px-3 py-2 text-sm"
           >
             <option value="all">ทุกประเภท</option>
-            <option value="ลา">ลา</option>
-            <option value="นอกสถานที่/OT/WFH">นอกสถานที่/OT/WFH</option>
+            <optgroup label="ลา">
+              <option value="group:leave">ลาทั้งหมด</option>
+              <option value="vacation">{LEAVE_LABELS_TH.vacation}</option>
+              <option value="personal">{LEAVE_LABELS_TH.personal}</option>
+              <option value="sick">{LEAVE_LABELS_TH.sick}</option>
+            </optgroup>
+            <optgroup label="นอกสถานที่ / นอกเวลา">
+              <option value="group:field">นอกสถานที่/เวลา ทั้งหมด</option>
+              <option value="offsite">{FIELD_TYPE_LABELS_TH.offsite}</option>
+              <option value="ot">{FIELD_TYPE_LABELS_TH.ot}</option>
+              <option value="wfh">{FIELD_TYPE_LABELS_TH.wfh}</option>
+            </optgroup>
           </select>
           <select
             value={status}

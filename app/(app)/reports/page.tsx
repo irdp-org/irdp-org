@@ -91,14 +91,16 @@ export default async function ReportsPage({
     (workLocations ?? []).map((l) => [l.id, l.name])
   );
 
-  // Apply dept/person filter to raw rows before aggregation
+  // Apply dept/person filter to raw rows before aggregation. The filter form sends
+  // both, so a chosen person must win over the department — otherwise the numbers
+  // and the table show the whole department under one person's name.
   const filterEmpIds = new Set<string>();
-  if (deptParam) {
+  if (personParam) {
+    filterEmpIds.add(personParam);
+  } else if (deptParam) {
     for (const [empId, deptId] of empDeptMap.entries()) {
       if (deptId === deptParam) filterEmpIds.add(empId);
     }
-  } else if (personParam) {
-    filterEmpIds.add(personParam);
   }
 
   const filteredLeave = filterEmpIds.size > 0
@@ -187,6 +189,7 @@ export default async function ReportsPage({
     ...filteredLeaveDetail.map((r, i) => ({
       id: r.id,
       category: "ลา" as const,
+      typeKey: r.leave_code as string,
       typeLabel: LEAVE_LABELS_TH[r.leave_code],
       employeeName: nameOf(r.employee_id),
       deptName: deptOf(r.employee_id),
@@ -230,6 +233,7 @@ export default async function ReportsPage({
       return {
         id: r.id,
         category: "นอกสถานที่/OT/WFH" as const,
+        typeKey: r.type as string,
         typeLabel: FIELD_TYPE_LABELS_TH[r.type as "offsite" | "wfh" | "ot"] ?? r.type,
         employeeName: nameOf(r.employee_id),
         deptName: deptOf(r.employee_id),

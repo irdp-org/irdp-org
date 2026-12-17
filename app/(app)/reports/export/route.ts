@@ -64,13 +64,14 @@ export async function GET(req: NextRequest) {
   const deptMap = new Map((deptRows ?? []).map((d) => [d.id, d.name]));
 
   // Build filter set
+  // A chosen person wins over the department (the filter form sends both).
   const filterEmpIds = new Set<string>();
-  if (deptParam) {
+  if (personParam) {
+    filterEmpIds.add(personParam);
+  } else if (deptParam) {
     for (const e of empRows ?? []) {
       if (e.department_id === deptParam) filterEmpIds.add(e.id);
     }
-  } else if (personParam) {
-    filterEmpIds.add(personParam);
   }
 
   // ── Leave requests ──────────────────────────────────────────────────────────
@@ -111,10 +112,10 @@ export async function GET(req: NextRequest) {
   let csv = "﻿"; // BOM for Thai encoding in Excel
 
   // Label
-  const scopeLabel = deptParam
-    ? `ฝ่าย: ${deptMap.get(deptParam) ?? deptParam}`
-    : personParam
+  const scopeLabel = personParam
     ? `พนักงาน: ${empMap.get(personParam)?.full_name ?? personParam}`
+    : deptParam
+    ? `ฝ่าย: ${deptMap.get(deptParam) ?? deptParam}`
     : "ทั้งองค์กร";
 
   csv += row("รายงานสรุปการลาและนอกสถานที่/OT");
