@@ -7,12 +7,14 @@ import { getCurrentEmployee, type Employee } from "@/lib/auth";
 import { notify } from "@/lib/notify";
 import {
   computeLeaveHours,
+  earliestLeaveDate,
+  LEAVE_BACKDATE_DAYS,
   leaveDateRangeToTimestamps,
   leaveRequestSchema,
   LEAVE_LABELS_TH,
   type LeaveRequestInput,
 } from "@/lib/leave";
-import { bkkDateKey } from "@/lib/format-th";
+import { bkkDateKey, bkkTimeHHMM, formatThaiDate } from "@/lib/format-th";
 
 // Matches leave-certs' allowed_mime_types exactly (0002_storage.sql).
 const EXT_TO_MIME: Record<string, string> = {
@@ -72,12 +74,23 @@ async function notifySubmission(submitter: Employee, title: string, body: string
   );
 }
 
-export async function previewLeaveHours(input: LeaveRequestInput) {
+/** Leave may be filed after the fact, up to LEAVE_BACKDATE_DAYS back (HR/admin: any). */
+function backdateError(employee: Employee, startDate: string): string | null {
+  if (employee.role === "hr" || employee.role === "admin") return null;
+  if (startDate >= earliestLeaveDate(bkkDateKey(new Date()))) return null;
+  return `ลาย้อนหลังได้ไม่เกิน ${LEAVE_BACKDATE_DAYS} วัน — หากเกินกำหนด กรุณาติดต่อ HR`;
+}
+
+/** `forEmployeeId` lets admin/HR preview against the *leave owner's* balance
+ * when correcting someone else's request; everyone else always gets their own. */
+export async function previewLeaveHours(input: LeaveRequestInput, forEmployeeId?: string) {
   const parsed = leaveRequestSchema.safeParse(input);
   if (!parsed.success) return { hours: 0, error: parsed.error.issues[0]?.message };
 
   const employee = await getCurrentEmployee();
   if (!employee) return { hours: 0, error: "unauthorized" };
+  const balanceOwner =
+    forEmployeeId && (employee.role === "admin" || employee.role === "hr") ? forEmployeeId : employee.id;
 
   const supabase = await createClient();
   const hours = await computeLeaveHours(supabase, parsed.data);
@@ -86,7 +99,7 @@ export async function previewLeaveHours(input: LeaveRequestInput) {
   const { data: balance } = await supabase
     .from("leave_balance_view")
     .select("available_hours, available_days")
-    .eq("employee_id", employee.id)
+    .eq("employee_id", balanceOwner)
     .eq("year", year)
     .eq("leave_code", parsed.data.leaveCode)
     .maybeSingle();
@@ -129,6 +142,8 @@ export async function createLeaveRequest(formData: FormData) {
   };
   const parsed = leaveRequestSchema.safeParse(raw);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "ข้อมูลไม่ถูกต้อง" };
+  const tooOld = backdateError(employee, parsed.data.startDate);
+  if (tooOld) return { error: tooOld };
 
   const submit = formData.get("submit") === "true";
   const autoApprove = submit && needsNoApproval(employee);
@@ -170,10 +185,11 @@ export async function createLeaveRequest(formData: FormData) {
   }
 
   if (submit && !autoApprove) {
+    const retro = parsed.data.startDate < bkkDateKey(new Date());
     await notifySubmission(
       employee,
-      "มีคำขอลาใหม่รออนุมัติ",
-      `${employee.full_name} ยื่นขอ${LEAVE_LABELS_TH[parsed.data.leaveCode]} ${hours} ชม.`,
+      retro ? "มีคำขอลาย้อนหลังรออนุมัติ" : "มีคำขอลาใหม่รออนุมัติ",
+      `${employee.full_name} ยื่นขอ${LEAVE_LABELS_TH[parsed.data.leaveCode]} ${hours} ชม.${retro ? ` (ลาย้อนหลัง ตั้งแต่ ${parsed.data.startDate})` : ""}`,
       "/leave?tab=approvals"
     );
   }
@@ -221,10 +237,10 @@ export async function updateLeaveRequest(id: string, formData: FormData) {
   // A past start date is only a problem if the person is *moving* it there;
   // leaving an unchanged date (e.g. fixing the reason on a request that
   // starts today, or a returned one) must stay possible.
-  const today2 = bkkDateKey(new Date());
   const startUnchanged = parsed.data.startDate === bkkDateKey(current.start_at);
-  if (parsed.data.startDate < today2 && !startUnchanged && employee.role !== "hr" && employee.role !== "admin") {
-    return { error: "ไม่สามารถยื่นลาย้อนหลังได้ กรุณาเลือกวันที่ตั้งแต่วันนี้เป็นต้นไป" };
+  if (!startUnchanged) {
+    const tooOld = backdateError(employee, parsed.data.startDate);
+    if (tooOld) return { error: tooOld };
   }
 
   // Editing an already-submitted request keeps it submitted (still waiting for
@@ -294,16 +310,176 @@ export async function updateLeaveRequest(id: string, formData: FormData) {
       end_at: endAt,
     });
   } else if (submit && isOwner) {
+    const retro = parsed.data.startDate < bkkDateKey(new Date());
     await notifySubmission(
       employee,
       wasSubmitted ? "คำขอลามีการแก้ไข (ยังรออนุมัติ)" : "มีคำขอลาแก้ไขแล้วรออนุมัติ",
-      `${employee.full_name} ${wasSubmitted ? "แก้ไข" : "ยื่นขอ"}${LEAVE_LABELS_TH[parsed.data.leaveCode]} ${hours} ชม.${wasSubmitted ? " กรุณาตรวจสอบรายละเอียดอีกครั้ง" : " อีกครั้ง"}`,
+      `${employee.full_name} ${wasSubmitted ? "แก้ไข" : "ยื่นขอ"}${LEAVE_LABELS_TH[parsed.data.leaveCode]} ${hours} ชม.${retro ? ` (ลาย้อนหลัง ตั้งแต่ ${parsed.data.startDate})` : ""}${wasSubmitted ? " กรุณาตรวจสอบรายละเอียดอีกครั้ง" : " อีกครั้ง"}`,
       "/leave?tab=approvals"
     );
   }
 
   revalidatePath("/leave");
   return { ok: true };
+}
+
+function leaveSummary(code: keyof typeof LEAVE_LABELS_TH, startAt: string, endAt: string, hours: number): string {
+  const d = (v: string) => formatThaiDate(v);
+  const sameDay = bkkDateKey(startAt) === bkkDateKey(endAt);
+  const when = sameDay
+    ? `${d(startAt)} ${bkkTimeHHMM(startAt)}–${bkkTimeHHMM(endAt)}`
+    : `${d(startAt)} ${bkkTimeHHMM(startAt)} – ${d(endAt)} ${bkkTimeHHMM(endAt)}`;
+  return `${LEAVE_LABELS_TH[code]} ${when} (${hours} ชม.)`;
+}
+
+const sameInstant = (a: string, b: string) => new Date(a).getTime() === new Date(b).getTime();
+
+/**
+ * Admin/HR corrects someone's leave request — type, dates, times, reason, attachment —
+ * at any status except cancelled, including after it was approved (status stays as is, no
+ * re-approval). A reason for the change is mandatory and goes into the request's trail
+ * (approvals.action = 'edit'); audit_logs keeps the full before/after on its own.
+ *
+ * What follows an edit of an approved request:
+ *  - hours recomputed; leave_balances re-sync for the old and new year (DB trigger)
+ *  - the synced calendar_events row moves to the new dates
+ *  - a cached Google Doc leave form is dropped so "ออกใบลา" produces a fresh one
+ *  - the employee and the department head are told (optional, default on)
+ *  - `exported_at` is left alone on purpose: clearing it would export the request twice
+ * The write goes through the user's own session so audit_logs records who did it; the DB
+ * rules (0075) decide what HR may touch on an approved row.
+ */
+export async function adminUpdateLeaveRequest(id: string, formData: FormData) {
+  const editor = await getCurrentEmployee();
+  if (!editor || (editor.role !== "admin" && editor.role !== "hr")) {
+    return { error: "เฉพาะแอดมินและ HR เท่านั้นที่แก้ไขใบลาของผู้อื่นได้" };
+  }
+
+  const editNote = String(formData.get("editNote") ?? "").trim();
+  if (editNote.length < 3) return { error: "กรุณาระบุเหตุผลที่แก้ไข" };
+
+  const parsed = leaveRequestSchema.safeParse({
+    leaveCode: formData.get("leaveCode"),
+    startDate: formData.get("startDate"),
+    endDate: formData.get("endDate"),
+    startTime: formData.get("startTime"),
+    endTime: formData.get("endTime"),
+    reason: formData.get("reason") || undefined,
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "ข้อมูลไม่ถูกต้อง" };
+
+  const supabase = await createClient();
+  const { data: current } = await supabase
+    .from("leave_requests")
+    .select("id, employee_id, status, leave_code, start_at, end_at, hours, reason, cert_url, generated_doc_url")
+    .eq("id", id)
+    .maybeSingle();
+  if (!current) return { error: "ไม่พบคำขอลา" };
+  if (current.status === "cancelled") return { error: "ใบลานี้ถูกยกเลิกแล้ว แก้ไขไม่ได้" };
+
+  const hours = await computeLeaveHours(supabase, parsed.data);
+  const { startAt, endAt } = leaveDateRangeToTimestamps(
+    parsed.data.startDate,
+    parsed.data.endDate,
+    parsed.data.startTime,
+    parsed.data.endTime
+  );
+  const reason = parsed.data.reason ?? null;
+
+  let certUrl: string | null | undefined; // undefined = leave as is
+  const file = formData.get("certFile");
+  if (file instanceof File && file.size > 0) {
+    certUrl = await uploadLeaveCert(current.employee_id, id, file);
+    if (!certUrl) return { error: "อัปโหลดไฟล์แนบไม่สำเร็จ กรุณาลองใหม่" };
+  } else if (formData.get("removeCert") === "true") {
+    certUrl = null;
+  }
+
+  const contentChanged =
+    current.leave_code !== parsed.data.leaveCode ||
+    !sameInstant(current.start_at, startAt) ||
+    !sameInstant(current.end_at, endAt) ||
+    current.hours !== hours ||
+    (current.reason ?? null) !== reason;
+  if (!contentChanged && certUrl === undefined) return { error: "ไม่มีข้อมูลที่เปลี่ยนแปลง" };
+
+  const { error } = await supabase
+    .from("leave_requests")
+    .update({
+      leave_code: parsed.data.leaveCode,
+      start_at: startAt,
+      end_at: endAt,
+      hours,
+      reason,
+      ...(certUrl !== undefined ? { cert_url: certUrl } : {}),
+      // The Google Doc form carries the dates/type/reason, so a cached copy is now wrong.
+      ...(contentChanged && current.generated_doc_url ? { generated_doc_url: null } : {}),
+    })
+    .eq("id", id);
+  if (error) return { error: error.message };
+
+  if (certUrl !== undefined && current.cert_url && current.cert_url !== certUrl) {
+    await createAdminClient().storage.from("leave-certs").remove([current.cert_url]);
+  }
+
+  const before = leaveSummary(current.leave_code, current.start_at, current.end_at, current.hours);
+  const after = leaveSummary(parsed.data.leaveCode, startAt, endAt, hours);
+  let warning: string | undefined;
+
+  // Trail entry (who corrected what, and why).
+  const { error: trailError } = await supabase.from("approvals").insert({
+    entity: "leave_requests",
+    entity_id: id,
+    actor_id: editor.id,
+    action: "edit",
+    note: `${editNote}${contentChanged ? ` — จาก ${before} เป็น ${after}` : " — เปลี่ยนไฟล์แนบ"}`,
+  });
+  if (trailError) warning = "บันทึกการแก้ไขแล้ว แต่ยังลงประวัติในไทม์ไลน์ไม่ได้ (audit log ยังบันทึกไว้ครบ)";
+
+  const admin = createAdminClient();
+
+  // Keep the calendar entry in step (only approved leave has one).
+  if (contentChanged && current.status === "approved") {
+    await admin
+      .from("calendar_events")
+      .update({ start_at: startAt, end_at: endAt })
+      .eq("source_module", "leave")
+      .eq("source_id", id);
+  }
+
+  if (contentChanged && formData.get("notify") !== "false") {
+    const { data: owner } = await admin
+      .from("employee_directory")
+      .select("id, full_name, department_id")
+      .eq("id", current.employee_id)
+      .maybeSingle();
+
+    const recipients = new Set<string>();
+    if (current.employee_id !== editor.id) recipients.add(current.employee_id);
+    if (owner?.department_id) {
+      const { data: heads } = await admin
+        .from("employee_directory")
+        .select("id")
+        .eq("department_id", owner.department_id)
+        .eq("role", "dept_head");
+      for (const h of heads ?? []) if (h.id !== editor.id) recipients.add(h.id);
+    }
+
+    await Promise.allSettled(
+      [...recipients].map((userId) =>
+        notify({
+          userId,
+          type: "leave_edited",
+          title: userId === current.employee_id ? "ใบลาของคุณถูกแก้ไข" : `ใบลาของ ${owner?.full_name ?? "พนักงาน"} ถูกแก้ไข`,
+          body: `${editor.full_name} แก้ไข: ${before} → ${after}\nเหตุผล: ${editNote}`,
+          link: userId === current.employee_id ? "/leave" : "/leave?tab=approvals",
+        })
+      )
+    );
+  }
+
+  for (const path of ["/leave", "/calendar", "/reports", "/reports/timeline", "/worklog"]) revalidatePath(path);
+  return warning ? { ok: true, warning } : { ok: true };
 }
 
 export async function cancelLeaveRequest(id: string) {

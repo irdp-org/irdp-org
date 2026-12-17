@@ -1,11 +1,26 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import { Pencil, Search } from "lucide-react";
 import { formatThaiDate } from "@/lib/format-th";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { LeaveRequestSheet } from "@/components/leave/LeaveRequestSheet";
+import type { LeaveCodeT } from "@/lib/database.types";
+
+/** Raw leave data behind a "ลา" row — what the admin/HR edit sheet needs. */
+export type ReportLeaveInfo = {
+  leaveCode: LeaveCodeT;
+  status: "draft" | "submitted" | "returned" | "approved" | "rejected" | "cancelled";
+  hours: number;
+  employeeId: string;
+  certUrl: string | null;
+  exportedAt: string | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+};
 
 export type ReportRow = {
   id: string;
@@ -25,6 +40,8 @@ export type ReportRow = {
   locationLabel: string | null;
   radiusLabel: string | null;
   photos: { url: string; label: string }[];
+  /** Present on leave rows only. */
+  leave?: ReportLeaveInfo;
 };
 
 const STATUS_VARIANT: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
@@ -62,11 +79,15 @@ function dateLabel(r: ReportRow, long = false): string {
   return `${formatThaiDate(start, startOpts)} – ${formatThaiDate(end, opts)}`;
 }
 
-export function ReportTable({ rows }: { rows: ReportRow[] }) {
+/** A leave row admin/HR may correct (anything but a cancelled request). */
+const isEditable = (r: ReportRow) => !!r.leave && r.leave.status !== "cancelled";
+
+export function ReportTable({ rows, canEdit = false }: { rows: ReportRow[]; canEdit?: boolean }) {
   const [q, setQ] = useState("");
   const [category, setCategory] = useState<string>("all");
   const [status, setStatus] = useState<string>("all");
   const [selected, setSelected] = useState<ReportRow | null>(null);
+  const [editing, setEditing] = useState<ReportRow | null>(null);
 
   const depts = useMemo(
     () => [...new Set(rows.map((r) => r.deptName))].sort((a, b) => a.localeCompare(b, "th")),
@@ -147,7 +168,7 @@ export function ReportTable({ rows }: { rows: ReportRow[] }) {
          * in the detail popup below) so the table stays readable without a
          * horizontal scrollbar on most screens. */}
         <div className="overflow-x-auto rounded-lg border border-border">
-          <table className="w-full min-w-[640px] text-sm">
+          <table className={`w-full text-sm ${canEdit ? "min-w-[690px]" : "min-w-[640px]"}`}>
             <thead>
               <tr className="border-b border-border bg-surface text-left text-xs text-muted-foreground">
                 <th className="px-3 py-2 font-medium">วันที่</th>
@@ -157,6 +178,7 @@ export function ReportTable({ rows }: { rows: ReportRow[] }) {
                 <th className="px-3 py-2 font-medium">ฝ่าย</th>
                 <th className="px-3 py-2 font-medium">รายละเอียด</th>
                 <th className="px-3 py-2 font-medium">สถานะ</th>
+                {canEdit && <th className="w-10 px-1 py-2" aria-label="แก้ไข" />}
               </tr>
             </thead>
             <tbody>
@@ -179,11 +201,29 @@ export function ReportTable({ rows }: { rows: ReportRow[] }) {
                   <td className="whitespace-nowrap px-3 py-2">
                     <Badge variant={STATUS_VARIANT[r.status] ?? "outline"}>{r.statusLabel}</Badge>
                   </td>
+                  {canEdit && (
+                    <td className="px-1 py-1 text-center">
+                      {isEditable(r) && (
+                        <button
+                          type="button"
+                          title="แก้ไขใบลา"
+                          aria-label={`แก้ไขใบลาของ ${r.employeeName}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditing(r);
+                          }}
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-border hover:text-primary"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-3 py-6 text-center text-sm text-muted-foreground">
+                  <td colSpan={canEdit ? 8 : 7} className="px-3 py-6 text-center text-sm text-muted-foreground">
                     ไม่พบรายการที่ตรงกับตัวกรอง
                   </td>
                 </tr>
@@ -238,10 +278,49 @@ export function ReportTable({ rows }: { rows: ReportRow[] }) {
                   </div>
                 </div>
               )}
+              {canEdit && isEditable(selected) && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full gap-1.5"
+                  onClick={() => {
+                    setEditing(selected);
+                    setSelected(null);
+                  }}
+                >
+                  <Pencil className="h-4 w-4" /> แก้ไขใบลา
+                </Button>
+              )}
             </div>
           )}
         </DialogContent>
       </Dialog>
+
+      {editing?.leave && (
+        <LeaveRequestSheet
+          open
+          onOpenChange={(open) => !open && setEditing(null)}
+          existing={{
+            id: editing.id,
+            leave_code: editing.leave.leaveCode,
+            reason: editing.detail,
+            startDate: editing.date,
+            endDate: editing.endDate ?? editing.date,
+            startTime: editing.startTime ?? "08:30",
+            endTime: editing.endTime ?? "17:00",
+            status: editing.leave.status === "cancelled" ? "rejected" : editing.leave.status,
+            certUrl: editing.leave.certUrl,
+          }}
+          admin={{
+            employeeId: editing.leave.employeeId,
+            employeeName: editing.employeeName,
+            hours: editing.leave.hours,
+            approvedBy: editing.leave.approvedBy,
+            approvedAt: editing.leave.approvedAt,
+            exportedAt: editing.leave.exportedAt,
+          }}
+        />
+      )}
     </Card>
   );
 }

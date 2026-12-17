@@ -6,6 +6,7 @@ import { LeaveRequestsClient, type OwnLeaveRequest } from "@/components/leave/Le
 import { ApprovalList, type ApprovalQueueRow } from "@/components/leave/ApprovalList";
 import { RequestTabs } from "@/components/shared/RequestTabs";
 import { loadMyActions, loadApprovalTrail, chunk } from "@/lib/my-approval-actions";
+import { bkkDateKey } from "@/lib/format-th";
 
 const CAN_SEE_APPROVALS = ["dept_head", "hr", "admin", "exec"];
 
@@ -104,6 +105,22 @@ export default async function LeavePage({
     ]);
     const certUrlById = new Map(requestRows.map((r, i) => [r.id, certUrls[i]]));
 
+    // Balance each *pending* request would draw from (before it is deducted — only
+    // approved leave counts as used), so the approver sees "คงเหลือ x วัน" on the card.
+    // RLS lets a department head read their own people's balances.
+    const pendingRows = requestRows.filter((r) => r.status === "submitted");
+    const balanceKey = (empId: string, year: string, code: string) => `${empId}:${year}:${code}`;
+    const { data: pendingBalances } = pendingRows.length
+      ? await supabase
+          .from("leave_balance_view")
+          .select("employee_id, year, leave_code, available_hours")
+          .in("employee_id", [...new Set(pendingRows.map((r) => r.employee_id))])
+          .in("year", [...new Set(pendingRows.map((r) => Number(bkkDateKey(r.start_at).slice(0, 4))))])
+      : { data: [] };
+    const availableByKey = new Map(
+      (pendingBalances ?? []).map((b) => [balanceKey(b.employee_id, String(b.year), b.leave_code), b.available_hours])
+    );
+
     const employeeIds = Array.from(
       new Set([
         ...requestRows.map((r) => r.employee_id),
@@ -130,6 +147,10 @@ export default async function LeavePage({
       exported_at: r.exported_at,
       created_at: r.created_at,
       cert_url: certUrlById.get(r.id) ?? null,
+      balanceHours:
+        r.status === "submitted"
+          ? (availableByKey.get(balanceKey(r.employee_id, bkkDateKey(r.start_at).slice(0, 4), r.leave_code)) ?? null)
+          : null,
       trail: (trailById.get(r.id) ?? []).map((t) => ({
         actor_name: peopleById.get(t.actor_id)?.full_name ?? "—",
         action: t.action,

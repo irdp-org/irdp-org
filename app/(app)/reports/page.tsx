@@ -70,7 +70,7 @@ export default async function ReportsPage({
     // admin/hr can see draft/submitted/rejected items too, not just approved.
     supabase
       .from("leave_requests")
-      .select("id, employee_id, leave_code, start_at, end_at, hours, status, reason, cert_url")
+      .select("id, employee_id, leave_code, start_at, end_at, hours, status, reason, cert_url, exported_at, approver_id, decided_at")
       .gte("start_at", fromTs)
       .lte("end_at", toTs),
     supabase
@@ -201,6 +201,16 @@ export default async function ReportsPage({
       locationLabel: null,
       radiusLabel: null,
       photos: leaveCertSigned[i] ? [{ url: leaveCertSigned[i]!, label: "ใบรับรองแพทย์/เอกสารแนบ" }] : [],
+      leave: {
+        leaveCode: r.leave_code,
+        status: r.status,
+        hours: r.hours,
+        employeeId: r.employee_id,
+        certUrl: leaveCertSigned[i],
+        exportedAt: r.exported_at,
+        approvedBy: r.approver_id ? (fullNameMap.get(r.approver_id) ?? null) : null,
+        approvedAt: r.decided_at,
+      },
     })),
     ...filteredFieldDetail.map((r) => {
       const rowCheckins = checkinsSigned.filter((c) => c.field_request_id === r.id);
@@ -252,7 +262,7 @@ export default async function ReportsPage({
           currentPerson={personParam ?? ""}
           scopeLabel={scopeLabel}
         />
-        <ReportTable rows={tableRows} />
+        <ReportTable rows={tableRows} canEdit={employee.role === "admin" || employee.role === "hr"} />
       </div>
     </div>
   );

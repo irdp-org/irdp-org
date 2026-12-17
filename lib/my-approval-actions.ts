@@ -7,12 +7,22 @@ export type MyApprovalAction = {
   created_at: string;
 };
 
+/** Everything that can appear in a request's trail. "edit" = admin/HR corrected
+ * the request after the fact; it is shown in the trail but never counted as the
+ * viewer's own approve/reject action. */
+export type TrailAction = MyApprovalAction["action"] | "edit";
+
 export const MY_ACTION_LABELS_TH: Record<MyApprovalAction["action"], string> = {
   approve: "อนุมัติ",
   reject: "ปฏิเสธ",
   return: "ตีกลับ",
   cancel: "ยกเลิก",
   acknowledge: "รับทราบ",
+};
+
+export const TRAIL_ACTION_LABELS_TH: Record<TrailAction, string> = {
+  ...MY_ACTION_LABELS_TH,
+  edit: "แก้ไขข้อมูล",
 };
 
 /** Latest thing the current user did on each request of `entity` (approve /
@@ -33,6 +43,7 @@ export async function loadMyActions(
   const map = new Map<string, MyApprovalAction>();
   // Ordered newest-first, so the first row seen per request is the latest.
   for (const a of data ?? []) {
+    if (a.action === "edit") continue; // a correction, not the viewer's decision
     if (!map.has(a.entity_id)) map.set(a.entity_id, { action: a.action, created_at: a.created_at });
   }
   return map;
@@ -47,7 +58,7 @@ export function chunk<T>(arr: T[], size: number): T[][] {
 export type TrailRow = {
   entity_id: string;
   actor_id: string;
-  action: MyApprovalAction["action"];
+  action: TrailAction;
   note: string | null;
   created_at: string;
 };
@@ -55,7 +66,7 @@ export type TrailRow = {
 /** A trail row with the actor's name resolved, as shown in the detail dialog. */
 export type TrailEntry = {
   actor_name: string;
-  action: MyApprovalAction["action"];
+  action: TrailAction;
   note: string | null;
   created_at: string;
 };

@@ -130,6 +130,16 @@ export async function computeLeaveHours(
   return round2(firstDayHours + middleHours + lastDayHours);
 }
 
+/** How many days back a leave may start (retroactive leave). HR/admin can go further. */
+export const LEAVE_BACKDATE_DAYS = 30;
+
+/** Earliest allowed start date (Bangkok yyyy-MM-dd) for someone filing leave today. */
+export function earliestLeaveDate(todayKey: string): string {
+  const d = new Date(`${todayKey}T12:00:00+07:00`);
+  d.setUTCDate(d.getUTCDate() - LEAVE_BACKDATE_DAYS);
+  return bkkDateKey(d);
+}
+
 export type LeaveDayShare = {
   /** Bangkok calendar day, yyyy-MM-dd. */
   date: string;
