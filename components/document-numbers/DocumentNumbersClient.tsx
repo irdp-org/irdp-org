@@ -11,7 +11,7 @@ import { EmptyState } from "@/components/shell/EmptyState";
 import { SortableTable, type Column } from "@/components/shared/SortableTable";
 import { createDocumentNumber, updateDocumentNumber, deleteDocumentNumber } from "@/app/(app)/document-numbers/actions";
 import { compressImage } from "@/lib/image-compress";
-import type { Book } from "@/lib/document-number-books";
+import { BOOK_HR, categoryDisplayText, type Book } from "@/lib/document-number-books";
 import { bkkDateKey } from "@/lib/format-th";
 
 /** Server actions on this platform reject request bodies over a few MB — a raw
@@ -44,7 +44,7 @@ const ALL_TAB = "ทั้งหมด";
 export function DocumentNumbersClient({
   rows,
   showDeptColumn,
-  categoryLabels,
+  categoryOptions,
   recipientNames,
   canDelete,
   years,
@@ -60,7 +60,8 @@ export function DocumentNumbersClient({
 }: {
   rows: DocNumberRow[];
   showDeptColumn: boolean;
-  categoryLabels: string[];
+  /** the issuing department's categories, per book, without the book prefix */
+  categoryOptions: { book: Book; text: string }[];
   recipientNames: string[];
   canDelete: boolean;
   years: string[];
@@ -82,6 +83,11 @@ export function DocumentNumbersClient({
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  // issue dialog: the register is chosen explicitly (default = the book on screen) and the category
+  // suggestions are only that book's — see resolveCategory in the server action
+  const [createBook, setCreateBook] = useState<Book>(activeBook as Book);
+  const [createCategory, setCreateCategory] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
   // Year, book, tab, and search are all real server-side filters
   // (?year=, ?book=, ?tab=, ?q=) — every row matching them loads in one shot
   // (no pagination), sorted newest-first by the page server component.
@@ -128,11 +134,23 @@ export function DocumentNumbersClient({
 
   function handleDelete(id: string) {
     startTransition(async () => {
-      await deleteDocumentNumber(id);
+      const res = await deleteDocumentNumber(id);
       setConfirmId(null);
+      if ("error" in res && res.error) {
+        setError(res.error);
+        return;
+      }
       setEditing(null);
+      setNotice("ลบเลขเอกสารแล้ว");
       router.refresh();
     });
+  }
+
+  function openCreate() {
+    setCreateBook(activeBook as Book);
+    setCreateCategory(activeTab !== ALL_TAB ? categoryDisplayText(activeTab) : "");
+    setError(null);
+    setCreateOpen(true);
   }
 
   // A single sub-category (e.g. ฝ่ายวิจัยฯ's lone "ภายนอก") is just the book
@@ -155,6 +173,10 @@ export function DocumentNumbersClient({
         return;
       }
       setCreateOpen(false);
+      setNotice(`ออกเลขแล้ว: ${res.docNo}${res.createdCategory ? " (สร้างหมวดใหม่)" : ""}`);
+      // go to the book / category / year the number landed in, so it is on screen right away
+      setSearch("");
+      router.push(buildUrl({ book: res.book, tab: res.tabLabel ?? ALL_TAB, year: String(res.yearBe), dept: "", q: "" }));
       router.refresh();
     });
   }
@@ -263,13 +285,23 @@ export function DocumentNumbersClient({
     },
   ];
 
+  // suggestions for the book picked in the issue dialog, and whether what was typed is a brand-new category
+  const bookOptions = [...new Set(categoryOptions.filter((c) => c.book === createBook).map((c) => c.text))];
+  const typedCategory = createCategory.trim();
+  const isNewCategory = !!typedCategory && !bookOptions.some((t) => t.toLowerCase() === typedCategory.toLowerCase());
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-2">
-        <Button type="button" onClick={() => setCreateOpen(true)}>
+        <Button type="button" onClick={openCreate}>
           <Plus className="h-4 w-4" /> ออกเลขเอกสาร
         </Button>
       </div>
+      {notice && (
+        <p role="status" className="rounded-xl bg-success/10 px-3 py-2 text-sm text-success" onClick={() => setNotice(null)}>
+          {notice}
+        </p>
+      )}
 
       <div className="flex flex-wrap gap-2">
         {books.map((book) => (
@@ -364,22 +396,52 @@ export function DocumentNumbersClient({
             <DialogTitle>ออกเลขเอกสาร</DialogTitle>
           </DialogHeader>
           <form action={handleCreate} className="flex flex-col gap-3">
-            {categoryLabels.length > 0 && (
+            {/* 1) the register (เล่ม) — explicit, so a number can no longer end up in a book nobody chose */}
+            {books.length > 1 && (
               <div className="flex flex-col gap-1.5">
-                <Label>หมวด/ส่วนงาน</Label>
-                <Input
-                  name="category"
-                  list="doc-category-options"
-                  placeholder="เช่น IT, บช., บค. (พิมพ์ใหม่เพื่อสร้างหมวด)"
-                  defaultValue={activeTab !== ALL_TAB ? activeTab : ""}
-                />
-                <datalist id="doc-category-options">
-                  {categoryLabels.map((c) => (
-                    <option key={c} value={c} />
+                <Label>เล่ม</Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {books.map((b) => (
+                    <button
+                      key={b}
+                      type="button"
+                      onClick={() => setCreateBook(b)}
+                      className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                        createBook === b ? "border-primary bg-primary/10 text-primary" : "border-border bg-background text-muted-foreground hover:bg-surface"
+                      }`}
+                    >
+                      {b}
+                    </button>
                   ))}
-                </datalist>
+                </div>
               </div>
             )}
+            <input type="hidden" name="book" value={createBook} />
+            {/* 2) the category — only this book's, written without the book prefix */}
+            <div className="flex flex-col gap-1.5">
+              <Label>หมวด/ส่วนงาน{createBook === "เล่มภายใน" ? " (ถ้ามี)" : ""}</Label>
+              <Input
+                name="category"
+                list="doc-category-options"
+                value={createCategory}
+                onChange={(e) => setCreateCategory(e.target.value)}
+                placeholder={createBook === BOOK_HR ? "เลือกจากรายการ" : "เลือกจากรายการ หรือพิมพ์ชื่อหมวดใหม่"}
+                autoComplete="off"
+              />
+              <datalist id="doc-category-options">
+                {bookOptions.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+              {typedCategory && isNewCategory && (
+                <p className="rounded-lg bg-warning/10 px-2.5 py-1.5 text-xs text-foreground">
+                  {createBook === BOOK_HR
+                    ? "เล่มงานบุคคลเพิ่มหมวดใหม่เองไม่ได้ — เลือกจากรายการ"
+                    : `จะสร้างหมวดใหม่ “${typedCategory}” ใน${createBook} — ถ้าพิมพ์ผิด ให้เลือกจากรายการแทน`}
+                </p>
+              )}
+              {typedCategory && !isNewCategory && <p className="text-xs text-muted-foreground">จะออกเลขใน{createBook} › {typedCategory}</p>}
+            </div>
             <div className="flex flex-col gap-1.5">
               <Label>ชื่อเรื่อง</Label>
               <Input name="title" placeholder="ออกเอกสารเรื่องอะไร..." required autoFocus />
