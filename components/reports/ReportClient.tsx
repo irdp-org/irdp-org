@@ -8,12 +8,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export type DeptStat = { name: string; value: number };
 
-export type ReportData = {
-  leaveByType: DeptStat[];
-  totalLeaveHours: number;
-  totalOtHours: number;
-};
-
 function BarChart({ items, unit = "" }: { items: DeptStat[]; unit?: string }) {
   const max = Math.max(...items.map((i) => i.value), 1);
   return (
@@ -39,10 +33,62 @@ function BarChart({ items, unit = "" }: { items: DeptStat[]; unit?: string }) {
   );
 }
 
+export type SummaryTile = {
+  label: string;
+  hours: number;
+  /** Shown in brackets under the hours. */
+  days: number;
+};
+
+/** The headline numbers + leave-by-type bars. The table below owns the filter
+ * state, so these always describe exactly the rows its filters select. */
+export function ReportSummary({
+  tiles,
+  basisLabel,
+  chartTitle,
+  chartItems,
+}: {
+  tiles: SummaryTile[];
+  basisLabel: string;
+  chartTitle: string;
+  chartItems: DeptStat[];
+}) {
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row">
+      <div className="flex flex-col gap-1.5 sm:w-44 sm:shrink-0">
+        <div className="flex gap-3 sm:flex-col">
+          {tiles.map(({ label, hours, days }) => (
+            <div
+              key={label}
+              className="flex flex-1 flex-col gap-0.5 rounded-xl border border-border bg-surface px-4 py-3"
+            >
+              <p className="text-xs text-muted-foreground">{label}</p>
+              <p className="text-2xl font-semibold text-foreground">
+                {hours}
+                <span className="text-sm font-normal text-muted-foreground"> ชม.</span>
+              </p>
+              <p className="text-xs text-muted-foreground">({days} วัน)</p>
+            </div>
+          ))}
+        </div>
+        <p className="text-[11px] leading-snug text-muted-foreground">{basisLabel}</p>
+      </div>
+
+      <Card className="flex-1">
+        <CardHeader>
+          <CardTitle className="text-sm">{chartTitle}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <BarChart items={chartItems} unit=" ชม." />
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
 type Props = {
   from: string;
   to: string;
-  data: ReportData;
   departments?: { id: string; name: string }[];
   employees?: { id: string; full_name: string; department_id: string }[];
   currentDept?: string;
@@ -53,7 +99,6 @@ type Props = {
 export function ReportClient({
   from,
   to,
-  data,
   departments = [],
   employees = [],
   currentDept = "",
@@ -156,36 +201,6 @@ export function ReportClient({
       <p className="text-sm text-muted-foreground">
         กำลังดูข้อมูลของ: <span className="font-medium text-foreground">{scopeLabel}</span>
       </p>
-
-      {/* Summary row */}
-      <div className="flex flex-col gap-3 sm:flex-row">
-        <div className="flex gap-3 sm:flex-col sm:w-40 sm:shrink-0">
-          {[
-            { label: "ชั่วโมงลา", value: data.totalLeaveHours, unit: " ชม." },
-            { label: "ชั่วโมง OT", value: data.totalOtHours, unit: " ชม." },
-          ].map(({ label, value, unit }) => (
-            <div
-              key={label}
-              className="flex flex-1 flex-col gap-0.5 rounded-xl border border-border bg-surface px-4 py-3"
-            >
-              <p className="text-xs text-muted-foreground">{label}</p>
-              <p className="text-2xl font-semibold text-foreground">
-                {value}
-                <span className="text-sm font-normal text-muted-foreground">{unit}</span>
-              </p>
-            </div>
-          ))}
-        </div>
-
-        <Card className="flex-1">
-          <CardHeader>
-            <CardTitle className="text-sm">ชั่วโมงลาแยกตามประเภท — {scopeLabel}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <BarChart items={data.leaveByType} unit=" ชม." />
-          </CardContent>
-        </Card>
-      </div>
     </div>
   );
 }

@@ -10,7 +10,7 @@ export const WORK_START = "08:30";
 export const WORK_END = "17:00";
 const LUNCH_START = "12:00";
 const LUNCH_END = "13:00";
-const FULL_DAY_HOURS = 7.5;
+export const FULL_DAY_HOURS = 7.5;
 
 export const leaveRequestSchema = z
   .object({

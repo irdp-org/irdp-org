@@ -7,7 +7,7 @@ import { getSignedUrl, getSignedCheckinPhotoUrl } from "@/lib/storage";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { LEAVE_LABELS_TH, LEAVE_STATUS_LABELS_TH, formatLeaveAmount } from "@/lib/leave";
 import { FIELD_TYPE_LABELS_TH, FIELD_STATUS_LABELS_TH } from "@/lib/ot";
-import { ReportClient, type ReportData } from "@/components/reports/ReportClient";
+import { ReportClient } from "@/components/reports/ReportClient";
 import { ReportTable, type ReportRow } from "@/components/reports/ReportTable";
 import { bkkDateKey, bkkTimeHHMM } from "@/lib/format-th";
 
@@ -43,39 +43,26 @@ export default async function ReportsPage({
   const supabase = await createClient();
 
   const [
-    { data: leaveRows },
-    { data: fieldRows },
     { data: departments },
     { data: employees },
     { data: leaveDetailRows },
     { data: fieldDetailRows },
     { data: workLocations },
   ] = await Promise.all([
-    supabase
-      .from("leave_requests")
-      .select("employee_id, leave_code, hours")
-      .eq("status", "approved")
-      .gte("start_at", fromTs)
-      .lte("end_at", toTs),
-    supabase
-      .from("field_requests")
-      .select("employee_id, pay_x1_hours, pay_x15_hours, pay_x3_hours, ot_hours")
-      .eq("status", "approved")
-      .not("ot_hours", "is", null)
-      .gte("work_date", from)
-      .lte("work_date", to),
     supabase.from("departments").select("id, name").order("name"),
     supabase.from("employee_directory").select("id, full_name, department_id").eq("status", "active").order("full_name"),
-    // Row-level detail for the searchable table — unfiltered by status so
-    // admin/hr can see draft/submitted/rejected items too, not just approved.
+    // Row-level detail for the table and the summary tiles above it (both are
+    // computed in the browser from these rows, so they follow the type/status
+    // filters live). Unfiltered by status so admin/hr can see draft/submitted/
+    // rejected items too, not just approved.
     supabase
       .from("leave_requests")
-      .select("id, employee_id, leave_code, start_at, end_at, hours, status, reason, cert_url, exported_at, approver_id, decided_at")
+      .select("id, employee_id, leave_code, start_at, end_at, hours, status, reason, cert_url, exported_at, approver_id, decided_at, created_at")
       .gte("start_at", fromTs)
       .lte("end_at", toTs),
     supabase
       .from("field_requests")
-      .select("id, employee_id, type, location_id, location_text, work_date, planned_start, planned_end, ot_hours, status, reason, attachments")
+      .select("id, employee_id, type, location_id, location_text, work_date, planned_start, planned_end, ot_hours, status, reason, attachments, created_at")
       .gte("work_date", from)
       .lte("work_date", to),
     supabase.from("work_locations").select("id, name"),
@@ -102,40 +89,6 @@ export default async function ReportsPage({
       if (deptId === deptParam) filterEmpIds.add(empId);
     }
   }
-
-  const filteredLeave = filterEmpIds.size > 0
-    ? (leaveRows ?? []).filter((r) => filterEmpIds.has(r.employee_id))
-    : (leaveRows ?? []);
-
-  const filteredField = filterEmpIds.size > 0
-    ? (fieldRows ?? []).filter((r) => filterEmpIds.has(r.employee_id))
-    : (fieldRows ?? []);
-
-  // ── Leave by type ─────────────────────────────────────────────────────────
-  const leaveByTypeMap = new Map<string, number>();
-  let totalLeaveHours = 0;
-
-  for (const r of filteredLeave) {
-    const h = r.hours ?? 0;
-    totalLeaveHours += h;
-    leaveByTypeMap.set(r.leave_code, (leaveByTypeMap.get(r.leave_code) ?? 0) + h);
-  }
-
-  const leaveByType = [...leaveByTypeMap.entries()]
-    .map(([code, value]) => ({ name: LEAVE_LABELS_TH[code as keyof typeof LEAVE_LABELS_TH] ?? code, value }))
-    .sort((a, b) => b.value - a.value);
-
-  // ── OT total (just the headline number — no more by-department chart) ──────
-  let totalOtHours = 0;
-  for (const r of filteredField) {
-    totalOtHours += (r.pay_x1_hours ?? 0) + (r.pay_x15_hours ?? 0) + (r.pay_x3_hours ?? 0);
-  }
-
-  const data: ReportData = {
-    leaveByType,
-    totalLeaveHours: Math.round(totalLeaveHours * 10) / 10,
-    totalOtHours: Math.round(totalOtHours * 10) / 10,
-  };
 
   const employeeList = (employees ?? []).map((e) => ({
     id: e.id,
@@ -191,8 +144,11 @@ export default async function ReportsPage({
       category: "ลา" as const,
       typeKey: r.leave_code as string,
       typeLabel: LEAVE_LABELS_TH[r.leave_code],
+      employeeId: r.employee_id,
       employeeName: nameOf(r.employee_id),
       deptName: deptOf(r.employee_id),
+      hours: r.hours ?? 0,
+      createdAt: r.created_at,
       date: bkkDateKey(r.start_at),
       endDate: bkkDateKey(r.end_at),
       startTime: timeLabel(r.start_at),
@@ -230,18 +186,31 @@ export default async function ReportsPage({
         ...(r.attachments ?? []).map((a) => ({ url: a.url, label: a.name })),
       ].filter((p): p is { url: string; label: string } => p !== null);
 
+      // Length of the time the person asked to work (planned start → end), in hours.
+      const hours =
+        r.planned_start && r.planned_end
+          ? Math.max(0, (new Date(r.planned_end).getTime() - new Date(r.planned_start).getTime()) / 3_600_000)
+          : 0;
+      const hoursLabel = Math.round(hours * 10) / 10;
+
       return {
         id: r.id,
         category: "นอกสถานที่/OT/WFH" as const,
         typeKey: r.type as string,
         typeLabel: FIELD_TYPE_LABELS_TH[r.type as "offsite" | "wfh" | "ot"] ?? r.type,
+        employeeId: r.employee_id,
         employeeName: nameOf(r.employee_id),
         deptName: deptOf(r.employee_id),
+        hours,
+        createdAt: r.created_at,
         date: r.work_date,
         endDate: null,
         startTime: timeLabel(r.planned_start),
         endTime: timeLabel(r.planned_end),
-        amountLabel: r.ot_hours ? `OT ${r.ot_hours} ชม.` : "—",
+        amountLabel:
+          hours > 0
+            ? `${hoursLabel} ชม.${r.ot_hours ? ` (นอกเวลา ${r.ot_hours} ชม.)` : ""}`
+            : "—",
         status: r.status,
         statusLabel: FIELD_STATUS_LABELS_TH[r.status],
         detail: r.reason,
@@ -259,14 +228,17 @@ export default async function ReportsPage({
         <ReportClient
           from={from}
           to={to}
-          data={data}
           departments={departmentList}
           employees={employeeList}
           currentDept={deptParam ?? ""}
           currentPerson={personParam ?? ""}
           scopeLabel={scopeLabel}
         />
-        <ReportTable rows={tableRows} canEdit={employee.role === "admin" || employee.role === "hr"} />
+        <ReportTable
+          rows={tableRows}
+          canEdit={employee.role === "admin" || employee.role === "hr"}
+          scopeLabel={scopeLabel}
+        />
       </div>
     </div>
   );
