@@ -2,15 +2,21 @@ import "server-only";
 import { google } from "googleapis";
 
 /**
- * Shared auth for Drive / Docs / Sheets.
+ * Shared auth for Drive / Docs / Sheets (Calendar and Gmail keep their own tokens).
  *
- * NOT a service account — service accounts have zero personal Drive storage
- * quota and cannot create or copy files into a regular (non-Shared-Drive)
- * folder, which is what GOOGLE_DRIVE_FOLDER_ID is. Instead this delegates as
- * a real user (irdpofficer@gmail.com), the same pattern already used for
- * Calendar (GOOGLE_CALENDAR_REFRESH_TOKEN) and Gmail (GMAIL_REFRESH_TOKEN):
- * GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET + a per-service refresh token minted
- * once via OAuth consent for that user, covering the scopes below.
+ * Two modes, picked by DRIVE_AUTH so the switch is one env change and reversible:
+ *
+ *  • "oauth" (default — what production runs today): delegates as a real user
+ *    (irdpofficer@gmail.com) through GOOGLE_CLIENT_ID/SECRET + GOOGLE_DRIVE_REFRESH_TOKEN.
+ *    Needed while the files live in a My Drive folder: service accounts have zero
+ *    personal storage quota and can't create or copy files there.
+ *
+ *  • "service_account": the key in GOOGLE_SERVICE_ACCOUNT_JSON. Only for when every
+ *    folder the app writes to is inside a Workspace Shared Drive (files there are owned
+ *    by the drive, so the quota rule doesn't apply) and the service account is a
+ *    "Content manager" of that drive. GOOGLE_DRIVE_FOLDER_ID and
+ *    GOOGLE_RESTRICTED_FOLDER_ID must then point into Shared Drives, and the
+ *    DOC_TEMPLATE_* Docs must be readable by the service account.
  */
 export const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/drive",
@@ -18,7 +24,30 @@ export const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/spreadsheets",
 ];
 
-function driveAuth() {
+export function usingServiceAccount(): boolean {
+  return process.env.DRIVE_AUTH === "service_account";
+}
+
+type DriveAuth = InstanceType<typeof google.auth.OAuth2> | InstanceType<typeof google.auth.JWT>;
+let cachedServiceAccount: InstanceType<typeof google.auth.JWT> | null = null;
+
+function driveAuth(): DriveAuth {
+  if (usingServiceAccount()) {
+    // One JWT client per server instance: it caches its access token until expiry.
+    if (!cachedServiceAccount) {
+      const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
+      if (!raw) throw new Error("DRIVE_AUTH=service_account but GOOGLE_SERVICE_ACCOUNT_JSON is not set");
+      const key = JSON.parse(raw) as { client_email: string; private_key: string };
+      cachedServiceAccount = new google.auth.JWT({
+        email: key.client_email,
+        // Keys pasted into env editors often carry literal "\n" instead of newlines.
+        key: key.private_key.replace(/\\n/g, "\n"),
+        scopes: GOOGLE_SCOPES,
+      });
+    }
+    return cachedServiceAccount;
+  }
+
   const oauth2Client = new google.auth.OAuth2(process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET);
   const refreshToken = process.env.GOOGLE_DRIVE_REFRESH_TOKEN;
   if (!refreshToken) throw new Error("GOOGLE_DRIVE_REFRESH_TOKEN is not set");

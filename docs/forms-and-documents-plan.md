@@ -71,6 +71,62 @@
 - อัปโหลดไฟล์ใหญ่เกิน 4 MB ตรงจากเบราว์เซอร์เข้า Drive (ตอนนี้ติดข้อจำกัด 4.5 MB ของ Vercel)
 - กำหนดอายุการเก็บเอกสาร (retention) ตามระเบียบ PM-DCC และแจ้งเตือนเมื่อครบกำหนดทำลาย
 
+### 3.1 ผลตรวจก่อนย้ายไป Shared Drive (21 ธ.ค. 2569)
+
+ตรวจจากโค้ด + สคริปต์อ่านอย่างเดียว `scripts/drive-inventory.mjs` (รันด้วย token ในเครื่อง = arnon@irdp.org; ฝั่งเว็บจริงใช้ irdpofficer@gmail.com — รันซ้ำด้วย env ของเว็บจริงเพื่อดูโฟลเดอร์จำกัดสิทธิ์ของ irdpofficer)
+
+**ข้อเท็จจริงที่ต่างจากที่เข้าใจ**
+- โฟลเดอร์หลัก `IRDP_APP` (GOOGLE_DRIVE_FOLDER_ID ในเครื่อง) **เป็นของ arnon@irdp.org** ไม่ใช่ irdpofficer — แต่ไฟล์ข้างในปนกัน: 402 ไฟล์ 127.7 MB เจ้าของ **arnon@irdp.org 213 / irdpofficer@gmail.com 189** (ไฟล์ที่เว็บอัปโหลดเป็นของ irdpofficer)
+- โฟลเดอร์จำกัดสิทธิ์มี 2 ชุด: ของ arnon (7 ไฟล์ จากสคริปต์) และของ irdpofficer ใน My Drive ของบัญชีนั้น (ตรวจจากเครื่องนี้ไม่ได้)
+- แม่แบบ Google Docs ทั้ง 5 (`DOC_TEMPLATE_VAN/ROOM/LEAVE/ASSET/TRAVEL_CERT`) **เป็นของ irdpofficer** อยู่ในโฟลเดอร์ "แม่แบบเอกสาร"
+- ฐานข้อมูลอ้างไฟล์ Drive ~360 จุด: ไฟล์ของ irdp.org ~195 (qms_documents 87, qms_document_files 73, รูปโปรไฟล์ 23 …) และของ irdpofficer ~130 (ลายเซ็น 17, รูปเช็คอิน 74, Doc ที่ระบบสร้าง 16, qms_dar 10, qms_documents 16, หลักฐานแนบ 14 …) — ตัวเลขละเอียดดูผลสคริปต์
+- **Shared Drive "IRDP ระบบเว็บ" ยังไม่เห็นจากบัญชี arnon@irdp.org** (เห็นแค่ 01_Performance … 05_สำนักกรรมการผู้จัดการ, IRDP_Consult) — ตรวจว่าสร้างด้วยบัญชีไหน/ชื่ออะไร
+- Service account `irdp-org@irdp-org.iam.gserviceaccount.com` ใช้ Drive API ได้แล้ว (พื้นที่ส่วนตัว 0 ตามปกติ) ยังไม่เป็นสมาชิก Shared Drive ใด
+
+**ข้อจำกัดของ Google ที่กระทบแผน "Move ทั้งหมด"** ([help](https://support.google.com/drive/answer/13045066))
+- "You can't move folders or files external users own" — irdpofficer@gmail.com เป็นบัญชีนอกองค์กร → ไฟล์ ~189 ไฟล์ของบัญชีนี้ **อาจย้ายเข้า Shared Drive ไม่ได้** (หน้า help ของแอดมินกลับระบุว่าให้เจ้าของภายนอกย้ายเอง — ขัดกัน ต้องทดลอง)
+- ย้ายโฟลเดอร์ที่มีของย้ายไม่ได้ > 25 ชิ้นหรือ > 10% → Google ไม่ย้ายทั้งโฟลเดอร์; น้อยกว่านั้น → ย้ายส่วนที่ได้ ส่วนที่ไม่ได้กลายเป็น shortcut และต้นฉบับถูกส่งกลับไป My Drive ของเจ้าของ (ID เดิมยังอยู่ ระบบยังเปิดได้ แต่ไฟล์กระจัดกระจาย)
+- ย้ายโฟลเดอร์ต้องเป็น "ผู้จัดการ" ของ Shared Drive · สิทธิ์ที่สืบทอดจากโฟลเดอร์แม่ไม่ถูกคัดลอกไป (สิทธิ์ที่ตั้งตรงบนไฟล์ เช่น anyone ยังอยู่) · ย้ายได้ครั้งละไม่เกิน 100,000 ชิ้น
+- **ห้ามย้าย `IRDP_APP` ทั้งก้อน** — ให้ทดลองทีละโฟลเดอร์เล็กตามขั้นที่ 2 ก่อน
+
+**จุดเรียก Drive API (ข้อ 1)** — ครบทุกจุด
+| ไฟล์ | เรียก | supportsAllDrives / includeItemsFromAllDrives |
+|---|---|---|
+| lib/google-drive.ts | files.list ×2, files.create ×3, files.get, files.delete ×3, permissions.create | ครบ (list มีทั้งสองตัว) |
+| lib/google-docs.ts | files.copy, permissions.create | ครบ |
+| lib/qms/signed-cover.ts, app/api/qms/docs/[id]/file | files.get ×2 | ครบ |
+- files.list ไม่ได้ระบุ corpora/driveId — ทดสอบแล้วว่า query แบบ `'<folderId>' in parents` + includeItemsFromAllDrives เห็นของใน Shared Drive ได้ ไม่ต้องแก้
+- จุดที่ต้องแก้มีจุดเดียว: `getOrCreateRestrictedPath()` ใช้ `"root"` (My Drive ของบัญชีที่ล็อกอิน ชี้เข้า Shared Drive ไม่ได้) → แก้แล้วใน branch (ข้อ 2)
+- Docs API (documents.get/batchUpdate) ไม่ต้องใช้ flag
+
+**ถ้า Shared Drive ไม่ให้แชร์ "anyone" (ข้อ 5)**
+- ไดรฟ์ที่มีอยู่ทั้ง 6 ตั้ง `domainUsersOnly: false` (ให้คนนอกเข้าได้) แต่ยังยืนยันไม่ได้ว่าแอดมิน Workspace อนุญาตลิงก์ "anyone" หรือไม่ (สุ่ม 201 ไฟล์ใน Shared Drive ไม่มีไฟล์ไหนตั้ง anyone/domain เลย) และไดรฟ์ใหม่ยังตรวจไม่ได้
+- เดิม: ถ้า permissions.create ถูกปฏิเสธ → upload error หลังสร้างไฟล์แล้ว → ไฟล์ค้างใน Drive และงานที่กำลังบันทึกล้ม
+- แก้แล้วใน branch: `shareByLink()` ลอง anyone → irdp.org → ไม่แชร์ ตามลำดับ ไม่ throw (ใช้ทั้ง uploadToDrive และ Doc ที่สร้างจากแม่แบบ) ตั้งระดับได้ด้วย `DRIVE_LINK_SHARING=anyone|domain|none`
+- **สิ่งที่ยังพึ่งลิงก์ anyone** (ต้องทำก่อนปิด anyone ขั้นที่ 4):
+  1. รูปที่เก็บเป็น `driveThumbUrl` (ลายเซ็น, เช็คอิน, รูปแนบค่าเดินทาง, โลโก้/รูปอบรม) แสดงผ่าน `<img>` และหน้าพิมพ์ `/print/*` → ถ้าเหลือแค่ irdp.org จะเห็นเฉพาะคนที่ล็อกอิน Google @irdp.org ในเบราว์เซอร์เดียวกัน; ถ้าไม่แชร์เลย รูปไม่ขึ้น → ทางแก้: route ของระบบ `/api/drive/img/[id]` อ่านไฟล์ด้วย Drive API หลังตรวจล็อกอิน แล้วแปลง URL ตอนแสดง (ไม่ต้องแก้ข้อมูลเก่า)
+  2. ลายเซ็น/รูปหลักฐานที่ "แปะลง Google Doc" (`insertInlineImage` ใน stampSignatureAtMarker, appendImagesToDoc) — Google ดึงรูปจาก URL เอง ต้องเป็น URL สาธารณะ → ทางแก้: route เดียวกันแบบมีลายเซ็น HMAC อายุ 5 นาที ให้ Google ดึงได้ครั้งเดียว
+  3. ลิงก์ในอีเมล/แจ้งเตือน (Doc ใบจอง/ใบลา, เอกสาร QMS) → irdp.org ใช้ได้กับพนักงานที่ล็อกอิน @irdp.org; ถ้าไม่แชร์เลย ให้ส่งลิงก์หน้าในระบบแทนลิงก์ Drive
+  4. ทดสอบในขั้นที่ 2: ย้ายโฟลเดอร์ทดลองที่มีรูป แล้วเปิดรูปจากหน้าต่างไม่ระบุตัวตน (incognito) ว่ายังขึ้น
+
+**แผนที่ปรับ (แทนขั้น 3 เดิม "Move ทั้งหมด")**
+1. ผู้ใช้: สร้าง 2 Shared Drive (ทั่วไป + จำกัดสิทธิ์) ด้วยบัญชี @irdp.org · เพิ่ม irdpofficer (ผู้จัดการ, ชั่วคราว) และ service account (ผู้จัดการเนื้อหา)
+2. ผู้ใช้: ทดลองย้ายโฟลเดอร์เล็ก **2 แบบ** — (ก) โฟลเดอร์ที่ arnon@irdp.org เป็นเจ้าของ ย้ายด้วย arnon (ข) โฟลเดอร์ที่ irdpofficer เป็นเจ้าของ เช่น "ใบลา" (3 Doc) ย้ายด้วยบัญชี irdpofficer → ตรวจ ID เดิม (รัน drive-inventory ซ้ำ) เปิดจากระบบได้ รูปย่อขึ้นใน incognito
+3. Deploy branch นี้ (ยังทำงานแบบเดิมจนกว่าจะตั้ง env) แล้วตั้ง `GOOGLE_DRIVE_FOLDER_ID` = โฟลเดอร์ใน Shared Drive ทั่วไป, `GOOGLE_RESTRICTED_FOLDER_ID` = Shared Drive จำกัดสิทธิ์ → **ไฟล์ใหม่ทั้งหมดไปอยู่ใน Shared Drive ทันที** ไฟล์เก่าอยู่ที่เดิมและยังเปิดได้ (ID ไม่เปลี่ยน) เพราะ token เดิมยังอ่านได้
+4. ย้ายไฟล์เก่า: ถ้าข้อ 2(ข) ผ่าน → ย้ายทีละโฟลเดอร์ตามเจ้าของ; ถ้าไม่ผ่าน → ทางสำรอง copy + ตาราง map (ด้านล่าง) · แม่แบบ 5 ไฟล์ให้ copy เข้า Shared Drive แล้วเปลี่ยน `DOC_TEMPLATE_*` (ง่ายกว่าย้าย)
+5. ทำ route รูป/ไฟล์ของระบบ (ข้อ 5.1–5.3) → เปลี่ยน `DRIVE_AUTH=service_account` → `DRIVE_LINK_SHARING=domain` หรือ `none` → เอา irdpofficer ออกจากไดรฟ์ (เก็บบัญชีไว้ก่อนอย่างน้อย 3 เดือนเผื่อลิงก์เก่า)
+
+**ทางสำรอง: copy + map ID (ข้อ 6)**
+- ปริมาณ: ไฟล์ของ irdpofficer ที่ฐานข้อมูลอ้างถึง ~130 ไฟล์ (รวมทั้งหมด 189) — สคริปต์ copy เข้าโครงเดียวกันใน Shared Drive → ตาราง map `old_id → new_id` → SQL อัปเดตในทรานแซกชันเดียว: คอลัมน์ ID (google_file_id, source_google_file_id, signature_drive_id) แทนตรง ๆ; คอลัมน์ URL (signature_url, selfie_url, photo_url, generated_doc_url, attachment_urls[], attachments jsonb) แทนที่ ID ในสตริง
+- ประมาณงาน: เขียน+ทดสอบสคริปต์ ½–1 วัน, รันจริง < 1 ชม. (ไฟล์น้อย)
+- ความเสี่ยง: ประวัติเวอร์ชัน/คอมเมนต์ของ Doc ไม่ตามไป · ลิงก์เก่าที่ส่งไปแล้ว (อีเมล, LINE) ยังชี้ไฟล์เดิม — ห้ามลบไฟล์เดิมจนพ้นช่วงเปลี่ยนผ่าน · ต้องแชร์ไฟล์ใหม่ตามระดับที่เลือก · ทางลัด "เอกสารสำหรับพนักงาน" 49 ชิ้นต้องสร้างใหม่ · ต้องปิดการอัปโหลดระหว่างรัน (หรือรันซ้ำแบบเก็บตก)
+- ทางเลือกโอนความเป็นเจ้าของ gmail → irdp.org: Google ระบุว่าโอนข้ามบัญชีภายนอก/ภายในไม่ได้ — ไม่ใช้
+
+**env ใหม่ (ไม่ตั้ง = ทำงานแบบเดิม)**
+- `GOOGLE_RESTRICTED_FOLDER_ID` — รากของไฟล์จำกัดสิทธิ์ (ต้อง deploy ก่อนย้ายโฟลเดอร์จำกัดสิทธิ์)
+- `DRIVE_LINK_SHARING` = `anyone` (ค่าเริ่ม) | `domain` | `none` · `DRIVE_SHARE_DOMAIN` (ค่าเริ่ม irdp.org)
+- `DRIVE_AUTH` = `oauth` (ค่าเริ่ม) | `service_account` — ใช้ `GOOGLE_SERVICE_ACCOUNT_JSON`; โหมด service account บังคับให้ตั้ง `GOOGLE_RESTRICTED_FOLDER_ID`
+
 **ทำไม่ได้ / ไม่แนะนำ**
 - **ลายเซ็นในระบบไม่ใช่ลายมือชื่ออิเล็กทรอนิกส์แบบมีใบรับรอง (Digital Signature/CA)** — ใช้ได้ดีกับเอกสารภายในพร้อมประวัติว่าใครกดเมื่อไร แต่สัญญาหรือเอกสารที่ส่งหน่วยงานภายนอกที่ต้องการลายมือชื่อตามมาตรฐาน ETDA ยังต้องเซ็นจริงหรือใช้ระบบเฉพาะ
 - **สั่งพิมพ์ตรงไปเครื่อง Canon จากเว็บ** — เว็บสั่งพิมพ์ผ่านหน้าต่างพิมพ์ของเบราว์เซอร์เท่านั้น (เลือกเครื่อง Canon เอง)

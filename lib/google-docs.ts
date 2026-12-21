@@ -1,7 +1,7 @@
 import "server-only";
 import type { docs_v1 } from "googleapis";
 import { driveClient, docsClient } from "./google-sa";
-import { DRIVE_FOLDER_ID } from "./google-drive";
+import { DRIVE_FOLDER_ID, shareByLink } from "./google-drive";
 
 /** Extracts the document id from a generated `docs.google.com/document/d/<id>/edit` URL. */
 export function docIdFromUrl(url: string): string | null {
@@ -48,13 +48,10 @@ export async function generateDocFromTemplate(
     await docsClient().documents.batchUpdate({ documentId: id, requestBody: { requests } });
   }
 
-  // Anyone with the link can edit — these are internal forms meant to be
-  // filled in/corrected by whoever created them, approvers, and admins.
-  await drive.permissions.create({
-    fileId: id,
-    requestBody: { role: "writer", type: "anyone" },
-    supportsAllDrives: true,
-  });
+  // Editable by link — these are internal forms meant to be filled in/corrected by
+  // whoever created them, approvers, and admins. Never throws: if a Shared Drive
+  // refuses outside sharing it falls back to irdp.org-only, then to members only.
+  await shareByLink(id, "writer");
 
   return { id, url: `https://docs.google.com/document/d/${id}/edit` };
 }

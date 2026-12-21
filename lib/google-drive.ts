@@ -1,11 +1,17 @@
 import "server-only";
 import { Readable } from "node:stream";
-import { driveClient } from "./google-sa";
+import { driveClient, usingServiceAccount } from "./google-sa";
 
 /** Drive folder that holds uploaded document images (shared with the SA). */
 export const DRIVE_FOLDER_ID = process.env.GOOGLE_DRIVE_FOLDER_ID || "1IaHDxj525JaiMJ2GtOJ9WXu-1fe0qQbi";
 
-export type DriveUpload = { id: string; webViewLink: string; webContentLink: string };
+export type DriveUpload = {
+  id: string;
+  webViewLink: string;
+  webContentLink: string;
+  /** Link access actually set on the file (may be narrower than asked — see shareByLink). */
+  sharing: "anyone" | "domain" | "none";
+};
 
 /** Inline-renderable thumbnail URL for a Drive image (works in <img>). */
 export function driveThumbUrl(fileId: string, size = 1000): string {
@@ -62,9 +68,25 @@ export async function getOrCreatePath(segments: string[]): Promise<string> {
  * RLS-checked routes. */
 export const RESTRICTED_ROOT_FOLDER = "IRDP_QMS_เอกสารจำกัดสิทธิ์";
 
+/** Where restricted files go once they live in a Shared Drive: the id of the restricted
+ * drive (or a folder in it) whose members are only the app's own account and the
+ * people who administer it. Unset = the old behaviour, the RESTRICTED_ROOT_FOLDER in
+ * the token owner's My Drive — "root" is a per-account alias, so it can never point
+ * into a Shared Drive, and for a service account it would be the account's own
+ * quota-less My Drive. Must be deployed BEFORE that folder is moved. */
+const RESTRICTED_FOLDER_ID = process.env.GOOGLE_RESTRICTED_FOLDER_ID || "";
+
+async function restrictedRootId(): Promise<string> {
+  if (RESTRICTED_FOLDER_ID) return RESTRICTED_FOLDER_ID;
+  if (usingServiceAccount()) {
+    throw new Error("DRIVE_AUTH=service_account needs GOOGLE_RESTRICTED_FOLDER_ID (a folder in the restricted Shared Drive)");
+  }
+  return getOrCreateSubfolder(RESTRICTED_ROOT_FOLDER, "root");
+}
+
 /** Like getOrCreatePath, but under the restricted root (see above). */
 export async function getOrCreateRestrictedPath(segments: string[]): Promise<string> {
-  let parentId = await getOrCreateSubfolder(RESTRICTED_ROOT_FOLDER, "root");
+  let parentId = await restrictedRootId();
   for (const segment of segments) {
     parentId = await getOrCreateSubfolder(segment, parentId);
   }
@@ -90,8 +112,46 @@ export async function getOrCreateDatedFolder(
   return getOrCreatePath([category, year, monthLabel, personName]);
 }
 
+export type LinkSharing = "anyone" | "domain" | "none";
+
+/**
+ * Gives a new file its "open by link" access. DRIVE_LINK_SHARING picks the widest level
+ * to try — "anyone" (default, today's behaviour), "domain" (only signed-in
+ * @DRIVE_SHARE_DOMAIN accounts, default irdp.org) or "none" — and each level that
+ * Google refuses falls back to the next narrower one instead of throwing.
+ *
+ * Why it never throws: a Shared Drive (or the Workspace admin) can forbid sharing
+ * outside the organisation. Before this, that refusal came AFTER files.create, so the
+ * upload failed, the caller saved nothing, and the file was left orphaned in Drive.
+ * Now the file is kept and stays reachable by Shared Drive members and through the
+ * app's own authenticated routes; the returned level says what was actually set.
+ *
+ * Note what still depends on "anyone": driveThumbUrl images in <img> tags and print
+ * pages, and images that Google Docs fetches by URL (signatures/evidence stamped into
+ * generated Docs). See docs/forms-and-documents-plan.md §3.1 before narrowing it.
+ */
+export async function shareByLink(fileId: string, role: "reader" | "writer" = "reader"): Promise<LinkSharing> {
+  const wanted = (process.env.DRIVE_LINK_SHARING as LinkSharing | undefined) ?? "anyone";
+  const domain = process.env.DRIVE_SHARE_DOMAIN || "irdp.org";
+  const levels: LinkSharing[] = wanted === "none" ? [] : wanted === "domain" ? ["domain"] : ["anyone", "domain"];
+  const drive = driveClient();
+  for (const level of levels) {
+    try {
+      await drive.permissions.create({
+        fileId,
+        requestBody: level === "anyone" ? { role, type: "anyone" } : { role, type: "domain", domain },
+        supportsAllDrives: true,
+      });
+      return level;
+    } catch (err) {
+      console.warn(`[google-drive] "${level}" link sharing refused for ${fileId} — trying narrower`, err instanceof Error ? err.message : err);
+    }
+  }
+  return "none";
+}
+
 /** Upload a binary file to the shared Drive folder (or a subfolder) and make it
- * viewable by link. Returns the file id + links. */
+ * viewable by link (see shareByLink). Returns the file id + links. */
 export async function uploadToDrive(
   buffer: Buffer,
   filename: string,
@@ -109,21 +169,16 @@ export async function uploadToDrive(
   });
 
   const id = res.data.id!;
-  // Anyone with the link can view (images are non-sensitive envelopes; adjust
-  // to domain-restricted if needed). Pass publicLink:false for files that must
-  // only be served through the app (e.g. editable QMS Word/Excel sources).
-  if (opts.publicLink !== false) {
-    await drive.permissions.create({
-      fileId: id,
-      requestBody: { role: "reader", type: "anyone" },
-      supportsAllDrives: true,
-    });
-  }
+  // Viewable by link (images are non-sensitive envelopes). Pass publicLink:false for
+  // files that must only be served through the app (e.g. editable QMS Word/Excel
+  // sources). Never throws — see shareByLink.
+  const sharing: LinkSharing = opts.publicLink !== false ? await shareByLink(id, "reader") : "none";
 
   return {
     id,
     webViewLink: res.data.webViewLink ?? `https://drive.google.com/file/d/${id}/view`,
     webContentLink: res.data.webContentLink ?? `https://drive.google.com/uc?id=${id}`,
+    sharing,
   };
 }
 
