@@ -738,7 +738,35 @@ async function emailDocIfRequested(sendEmail: boolean, requesterId: string, subj
   });
 }
 
+/** A failed Google call must come back as a message in the dialog. Thrown out of the
+ * action it reaches the route's error boundary and blanks the whole page ("This page
+ * couldn't load"), which is what pressing ออกใบจอง used to do. */
+function docFailure(what: string, err: unknown, hint = "") {
+  console.error(`[booking] ${what} failed`, err);
+  const reason = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, " ").slice(0, 160);
+  return { error: `สร้างเอกสารไม่สำเร็จ (${reason})${hint}` };
+}
+
+/** The requester's signature is a nicety on the generated doc — a failure to place it
+ * (unreachable image, marker already replaced) must not lose the document. */
+async function stampRequesterSignature(docId: string | null, signatureUrl: string | null | undefined) {
+  if (!docId || !signatureUrl) return;
+  try {
+    await stampSignatureAtMarker(docId, "{{ลายเซ็นผู้ยื่น}}", signatureUrl);
+  } catch (err) {
+    console.error("[booking] stamping signature failed", err);
+  }
+}
+
 export async function generateVanDoc(bookingId: string, sendEmail: boolean) {
+  try {
+    return await generateVanDocImpl(bookingId, sendEmail);
+  } catch (err) {
+    return docFailure("generateVanDoc", err, " — กดไอคอนเครื่องพิมพ์เพื่อพิมพ์ใบจองจากระบบแทนได้");
+  }
+}
+
+async function generateVanDocImpl(bookingId: string, sendEmail: boolean) {
   const employee = await getCurrentEmployee();
   if (!employee) return { error: "unauthorized" };
   const templateId = process.env.DOC_TEMPLATE_VAN;
@@ -754,10 +782,7 @@ export async function generateVanDoc(bookingId: string, sendEmail: boolean) {
   // instead of creating a new copy every time someone — including an
   // approver just opening it — clicks "ออกเอกสาร".
   if (b.generated_doc_url) {
-    const docId = docIdFromUrl(b.generated_doc_url);
-    if (docId && requesterEmp?.signature_url) {
-      await stampSignatureAtMarker(docId, "{{ลายเซ็นผู้ยื่น}}", requesterEmp.signature_url);
-    }
+    await stampRequesterSignature(docIdFromUrl(b.generated_doc_url), requesterEmp?.signature_url);
     await emailDocIfRequested(sendEmail, b.requester_id, `ใบจองรถ ${dLabel(b.start_at)}`, b.generated_doc_url);
     return { ok: true, url: b.generated_doc_url };
   }
@@ -796,17 +821,23 @@ export async function generateVanDoc(bookingId: string, sendEmail: boolean) {
     folderId
   );
 
-  const vanDocId = docIdFromUrl(url);
-  if (vanDocId && requesterEmp?.signature_url) {
-    await stampSignatureAtMarker(vanDocId, "{{ลายเซ็นผู้ยื่น}}", requesterEmp.signature_url);
-  }
-
+  // Save the link before the optional signature step so a hiccup there can't leave an
+  // orphan copy in Drive that the next click duplicates.
   await admin.from("van_bookings").update({ generated_doc_url: url }).eq("id", bookingId);
+  await stampRequesterSignature(docIdFromUrl(url), requesterEmp?.signature_url);
   await emailDocIfRequested(sendEmail, b.requester_id, `ใบจองรถ ${dLabel(b.start_at)}`, url);
   return { ok: true, url };
 }
 
 export async function generateRoomDoc(bookingId: string, sendEmail: boolean) {
+  try {
+    return await generateRoomDocImpl(bookingId, sendEmail);
+  } catch (err) {
+    return docFailure("generateRoomDoc", err);
+  }
+}
+
+async function generateRoomDocImpl(bookingId: string, sendEmail: boolean) {
   const employee = await getCurrentEmployee();
   if (!employee) return { error: "unauthorized" };
   const templateId = process.env.DOC_TEMPLATE_ROOM;
@@ -819,10 +850,7 @@ export async function generateRoomDoc(bookingId: string, sendEmail: boolean) {
   const { data: reqEmp } = await admin.from("employees").select("full_name, position, signature_url").eq("id", b.requester_id).single();
 
   if (b.generated_doc_url) {
-    const docId = docIdFromUrl(b.generated_doc_url);
-    if (docId && reqEmp?.signature_url) {
-      await stampSignatureAtMarker(docId, "{{ลายเซ็นผู้ยื่น}}", reqEmp.signature_url);
-    }
+    await stampRequesterSignature(docIdFromUrl(b.generated_doc_url), reqEmp?.signature_url);
     await emailDocIfRequested(sendEmail, b.requester_id, `ใบจองห้องประชุม ${dLabel(b.start_at)}`, b.generated_doc_url);
     return { ok: true, url: b.generated_doc_url };
   }
@@ -849,12 +877,8 @@ export async function generateRoomDoc(bookingId: string, sendEmail: boolean) {
     folderId
   );
 
-  const roomDocId = docIdFromUrl(url);
-  if (roomDocId && reqEmp?.signature_url) {
-    await stampSignatureAtMarker(roomDocId, "{{ลายเซ็นผู้ยื่น}}", reqEmp.signature_url);
-  }
-
   await admin.from("room_bookings").update({ generated_doc_url: url }).eq("id", bookingId);
+  await stampRequesterSignature(docIdFromUrl(url), reqEmp?.signature_url);
   await emailDocIfRequested(sendEmail, b.requester_id, `ใบจองห้องประชุม ${dLabel(b.start_at)}`, url);
   return { ok: true, url };
 }

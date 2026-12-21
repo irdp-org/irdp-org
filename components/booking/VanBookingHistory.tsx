@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/shell/EmptyState";
 import { GenerateDocButton } from "./GenerateDocButton";
+import { PrintFormLink } from "@/components/print/PrintFormLink";
 import { generateVanDoc } from "@/app/(app)/booking/actions";
 import { bkkDateKey } from "@/lib/format-th";
 import { cn } from "@/lib/utils";
@@ -193,6 +194,7 @@ export function VanBookingHistory({
                 )}
                 {b.status === "booked" && (
                   <div className="mt-2 flex items-center gap-1">
+                    <PrintFormLink href={`/print/van/${b.id}`} label="พิมพ์ใบจองรถ" />
                     <GenerateDocButton id={b.id} generate={generateVanDoc} label="ออกใบจองรถ" />
                     {b.generated_doc_url && (
                       <a

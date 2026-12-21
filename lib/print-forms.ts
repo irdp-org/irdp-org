@@ -41,6 +41,71 @@ function canViewOwned(me: Employee, ownerId: string, ownerDept: string | null): 
   return me.role === "dept_head" && !!me.department_id && me.department_id === ownerDept;
 }
 
+// ─────────────────────────── ใบจองรถตู้ ───────────────────────────
+
+export type VanForm = {
+  status: string;
+  /** Form date = the day the booking was made. */
+  date: string;
+  startAt: string;
+  endAt: string;
+  destination: string;
+  purpose: string;
+  vehicle: string;
+  driver: string;
+  deptName: string;
+  headName: string;
+  requester: SignPerson & { full_name: string };
+  /** The requester's signature prints while the booking is in force (not once cancelled). */
+  requesterSigned: boolean;
+  passengers: string[];
+  tollway: boolean;
+  fuel: boolean;
+  otherExpense: string;
+};
+
+/** Van bookings are readable by every signed-in employee (RLS `van_select using (true)`,
+ *  the booking page and the calendar list them all), so any signed-in employee may print one. */
+export async function loadVanForm(id: string): Promise<VanForm | null> {
+  const admin = createAdminClient();
+  const { data: b } = await admin
+    .from("van_bookings")
+    .select("requester_id, driver_id, vehicle_id, destination, purpose, start_at, end_at, status, has_tollway, has_fuel, other_expense, created_at")
+    .eq("id", id)
+    .maybeSingle();
+  if (!b) return null;
+
+  const [{ data: vehicle }, { data: pax }, dept] = await Promise.all([
+    admin.from("vehicles").select("name, plate, driver_id").eq("id", b.vehicle_id).maybeSingle(),
+    admin.from("van_passengers").select("employee_id").eq("booking_id", id),
+    deptInfo(b.requester_id),
+  ]);
+  const driverId = b.driver_id ?? vehicle?.driver_id ?? null;
+  const paxIds = (pax ?? []).map((p) => p.employee_id);
+  const person = await people([b.requester_id, driverId, ...paxIds]);
+  const requester = person.get(b.requester_id);
+  if (!requester) return null;
+
+  return {
+    status: b.status,
+    date: b.created_at,
+    startAt: b.start_at,
+    endAt: b.end_at,
+    destination: b.destination ?? "",
+    purpose: b.purpose ?? "",
+    vehicle: [vehicle?.name, vehicle?.plate ? `ทะเบียน ${vehicle.plate}` : ""].filter(Boolean).join(" "),
+    driver: driverId ? person.get(driverId)?.full_name ?? "" : "",
+    deptName: dept.name,
+    headName: dept.headName,
+    requester,
+    requesterSigned: b.status !== "cancelled",
+    passengers: paxIds.map((p) => person.get(p)?.full_name ?? "").filter(Boolean),
+    tollway: b.has_tollway,
+    fuel: b.has_fuel,
+    otherExpense: b.other_expense ?? "",
+  };
+}
+
 // ───────────────────────────── ใบลา ─────────────────────────────
 
 export type LeaveForm = {

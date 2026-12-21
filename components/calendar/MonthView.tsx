@@ -15,7 +15,7 @@ import {
   addMonths,
   subMonths,
 } from "date-fns";
-import { ChevronLeft, ChevronRight, Pencil, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pencil, Printer, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
@@ -245,6 +245,16 @@ export function MonthView({
                       </p>
                       {ev.description && (
                         <p className="text-xs text-foreground/70 mt-0.5 break-words">{ev.description}</p>
+                      )}
+                      {/* The booking form, printable straight from the calendar (every van booking is visible here). */}
+                      {ev.source_module === "van" && ev.source_id && (
+                        <div className="mt-2">
+                          <Button asChild type="button" variant="outline" size="sm" className="gap-1 text-xs">
+                            <a href={`/print/van/${ev.source_id}`} target="_blank" rel="noopener noreferrer">
+                              <Printer className="h-3.5 w-3.5" /> พิมพ์ใบจองรถ
+                            </a>
+                          </Button>
+                        </div>
                       )}
                       {canManage && (bookingTab || isManual) && (
                         <div className="mt-2 flex items-center gap-2">

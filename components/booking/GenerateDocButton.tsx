@@ -36,11 +36,17 @@ export function GenerateDocButton({
   function run() {
     setError(null);
     startTransition(async () => {
-      const res = await generate(id, sendEmail);
-      if (res.error) { setError(res.error); return; }
-      setUrl(res.url ?? null);
-      if (res.url) onGenerated?.(res.url);
-      router.refresh();
+      // An error thrown out of a transition goes to the route's error boundary and blanks
+      // the whole page — catch it here so the person sees it in the dialog and can retry.
+      try {
+        const res = await generate(id, sendEmail);
+        if (res.error) { setError(res.error); return; }
+        setUrl(res.url ?? null);
+        if (res.url) onGenerated?.(res.url);
+        router.refresh();
+      } catch {
+        setError("สร้างเอกสารไม่สำเร็จ (ระบบไม่ตอบสนอง) กรุณาลองอีกครั้ง");
+      }
     });
   }
 

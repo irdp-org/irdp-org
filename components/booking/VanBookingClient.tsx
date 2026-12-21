@@ -22,6 +22,7 @@ import { SortableTable, type Column } from "@/components/shared/SortableTable";
 import { VanBookingSheet, type EmployeeOption } from "./VanBookingSheet";
 import { deleteVanBooking, generateVanDoc } from "@/app/(app)/booking/actions";
 import { GenerateDocButton } from "./GenerateDocButton";
+import { PrintFormLink } from "@/components/print/PrintFormLink";
 import { VanBookingHistory } from "./VanBookingHistory";
 import { cn } from "@/lib/utils";
 
@@ -189,6 +190,7 @@ export function VanBookingClient({
                 <Pencil className="h-4 w-4" />
               </Button>
             )}
+            <PrintFormLink href={`/print/van/${b.id}`} label="พิมพ์ใบจองรถ" />
             <GenerateDocButton id={b.id} generate={generateVanDoc} label="ออกใบจองรถ" />
             {b.generated_doc_url && (
               <a
