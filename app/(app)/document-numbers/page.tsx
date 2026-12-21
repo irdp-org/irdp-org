@@ -1,9 +1,9 @@
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentEmployee } from "@/lib/auth";
-import { isOversight, isAdmin, isHr } from "@/lib/rbac";
+import { isOversight, isAdmin } from "@/lib/rbac";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { DocumentNumbersClient, type DocNumberRow } from "@/components/document-numbers/DocumentNumbersClient";
-import { ALL_BOOKS, BOOK_INTERNAL, BOOK_HR, bookOf, categoryDisplayText, type Book } from "@/lib/document-number-books";
+import { ALL_BOOKS, BOOK_INTERNAL, BOOK_HR, bookOf, type Book } from "@/lib/document-number-books";
 
 export const dynamic = "force-dynamic";
 
@@ -152,19 +152,12 @@ export default async function DocumentNumbersPage({
     remark: r.remark,
   }));
 
-  // The issue dialog's category suggestions, per book and WITHOUT the book prefix — the person picks the
-  // book first and only sees that book's categories (the old single mixed list is what let a pick from
-  // เล่มภายนอก be filed there while they were looking at เล่มภายใน).
-  const categoryOptions = [
-    ...new Map(
+  const categoryLabels = [
+    ...new Set(
       (categories ?? [])
         .filter((c) => c.department_id === employee.department_id && !MOVED_TO_INTAKE.has(c.label))
-        .map((c) => {
-          const book = bookOf(c.label);
-          const text = categoryDisplayText(c.label);
-          return [`${book}|${text}`, { book, text }] as const;
-        }),
-    ).values(),
+        .map((c) => c.label)
+    ),
   ];
   const recipientNames = (recipients ?? []).map((r) => r.name);
 
@@ -182,9 +175,9 @@ export default async function DocumentNumbersPage({
         <DocumentNumbersClient
           rows={docRows}
           showDeptColumn={isOversight(employee.role)}
-          categoryOptions={categoryOptions}
+          categoryLabels={categoryLabels}
           recipientNames={recipientNames}
-          canDelete={isAdmin(employee.role) || isHr(employee.role)}
+          canDelete={isAdmin(employee.role)}
           years={years}
           activeYear={String(yearBe)}
           activeBook={activeBook}

@@ -5,8 +5,6 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee } from "@/lib/auth";
 import { bkkDateKey } from "@/lib/format-th";
-import { isAdmin, isHr } from "@/lib/rbac";
-import { ALL_BOOKS, BOOK_EXTERNAL, BOOK_HR, BOOK_INTERNAL, bookOf, categoryDisplayText, type Book } from "@/lib/document-number-books";
 
 function guessContentType(ext: string): string {
   const map: Record<string, string> = {
@@ -23,50 +21,28 @@ function guessContentType(ext: string): string {
   return map[ext.toLowerCase()] ?? "application/octet-stream";
 }
 
-/**
- * Which category a typed name means, INSIDE the book the person picked.
- *
- * It used to match the typed text against every category of the department regardless of book, and the
- * suggestion list mixed all three books — so picking "ภายนอก 04.3 จัดซื้อ" from a dropdown while looking at
- * เล่มภายใน silently filed the number in เล่มภายนอก ("เด้งไปอยู่ภายนอก"), and a brand-new typed category
- * landed in whichever book its (prefix-less) name happened to fall into, usually not the one on screen
- * ("พิมพ์หมวดเองแล้วไม่ขึ้น"). Now the book is explicit: reuse a category of THAT book (case-insensitive, by
- * its full label or the label without the book prefix), else create it there — except เล่มงานบุคคล, whose
- * registers are fixed and have their own number formats.
- */
-async function resolveCategory(
-  book: Book,
-  typed: string,
-  departmentId: string,
-  employeeId: string,
-): Promise<{ id: string | null; error?: string; created?: boolean }> {
-  const text = typed.trim();
-  if (!text) {
-    // a number without a category always lands in เล่มภายใน (see bookOf) — never let that happen by accident
-    return book === BOOK_INTERNAL ? { id: null } : { id: null, error: `กรุณาเลือกหมวดของ${book}` };
-  }
+/** Smart-search: reuse an existing sub-category within this department (case-
+ * insensitive label match) or create it on first use, so everyone in the
+ * department converges on the same tabs instead of duplicating near-same names. */
+async function getOrCreateCategoryId(label: string, departmentId: string, employeeId: string): Promise<string | null> {
+  const trimmed = label.trim();
+  if (!trimmed) return null;
   const admin = createAdminClient();
-  const { data: cats } = await admin.from("document_categories").select("id, label").eq("department_id", departmentId);
-  const want = text.toLowerCase();
-  const hit = (cats ?? []).find(
-    (c) => bookOf(c.label) === book && (c.label.toLowerCase() === want || categoryDisplayText(c.label).toLowerCase() === want),
-  );
-  if (hit) return { id: hit.id };
-
-  if (book === BOOK_HR) return { id: null, error: "เล่มงานบุคคลเพิ่มหมวดใหม่เองไม่ได้ — เลือกจากรายการ หรือแจ้ง HR/แอดมิน" };
-  // a name that already starts with the other books' prefix would be filed under that other book
-  if (book === BOOK_INTERNAL && bookOf(text) !== BOOK_INTERNAL) {
-    return { id: null, error: `ชื่อหมวดขึ้นต้นด้วยคำของ${bookOf(text)} — เลือกเล่มให้ตรงกับหมวดที่ต้องการ` };
-  }
-  const label = book === BOOK_EXTERNAL ? `ภายนอก ${text}` : text;
+  const { data: existing } = await admin
+    .from("document_categories")
+    .select("id")
+    .eq("department_id", departmentId)
+    .ilike("label", trimmed)
+    .limit(1)
+    .maybeSingle();
+  if (existing) return existing.id;
   const { data: created, error } = await admin
     .from("document_categories")
-    // เล่มภายนอก numbers are "IRDP{year}/{code}/{seq}" — the typed name is the code
-    .insert({ department_id: departmentId, label, ...(book === BOOK_EXTERNAL ? { code: text } : {}), created_by: employeeId })
+    .insert({ department_id: departmentId, label: trimmed, created_by: employeeId })
     .select("id")
     .single();
-  if (error || !created) return { id: null, error: "สร้างหมวดใหม่ไม่สำเร็จ" };
-  return { id: created.id, created: true };
+  if (error || !created) return null;
+  return created.id;
 }
 
 /** Smart-search: reuse an existing "ถึง" recipient (org-wide, case-insensitive)
@@ -119,10 +95,6 @@ export async function createDocumentNumber(formData: FormData) {
   const yearBe = new Date(issuedDate).getFullYear() + 543;
   const recipientInput = String(formData.get("recipient") ?? "").trim();
   const categoryInput = String(formData.get("category") ?? "").trim();
-  // the register (เล่ม) the number goes into — sent by the issue dialog; older callers without it keep the
-  // old behaviour (the book the typed category belongs to, else เล่มภายใน)
-  const bookInput = String(formData.get("book") ?? "");
-  const book: Book = (ALL_BOOKS as readonly string[]).includes(bookInput) ? (bookInput as Book) : bookOf(categoryInput || null);
   const remark = String(formData.get("remark") ?? "").trim() || null;
 
   // These registers moved to "ลงรับเอกสาร" (they're incoming logs with their
@@ -140,9 +112,7 @@ export async function createDocumentNumber(formData: FormData) {
   const { data: dept } = await admin.from("departments").select("name").eq("id", employee.department_id).single();
   const deptName = dept?.name ?? "ไม่ระบุฝ่าย";
 
-  const resolved = await resolveCategory(book, categoryInput, employee.department_id, employee.id);
-  if (resolved.error) return { error: resolved.error };
-  const categoryId = resolved.id;
+  const categoryId = categoryInput ? await getOrCreateCategoryId(categoryInput, employee.department_id, employee.id) : null;
   const recipient = recipientInput ? await getOrCreateRecipient(recipientInput, employee.id) : null;
   let categoryCode: string | null = null;
   let categoryLabel: string | null = null;
@@ -212,8 +182,7 @@ export async function createDocumentNumber(formData: FormData) {
   if (error || !row) return { error: error?.message ?? "บันทึกไม่สำเร็จ" };
 
   revalidatePath("/document-numbers");
-  // where the new number now lives — the dialog jumps there so it is visible right away
-  return { ok: true, id: row.id, docNo, book: categoryLabel ? bookOf(categoryLabel) : book, tabLabel: categoryLabel, yearBe, createdCategory: !!resolved.created };
+  return { ok: true, id: row.id, docNo };
 }
 
 export async function updateDocumentNumber(id: string, formData: FormData) {
@@ -267,17 +236,10 @@ export async function updateDocumentNumber(id: string, formData: FormData) {
   return { ok: true };
 }
 
-/** Admin and HR only (the same rule is enforced by the docnum_delete policy, migration 0076). For a number
- * issued into the wrong book/category, or issued twice. The row's before-image is kept in audit_logs. */
 export async function deleteDocumentNumber(id: string) {
-  const employee = await getCurrentEmployee();
-  if (!employee) return { error: "unauthorized" };
-  if (!isAdmin(employee.role) && !isHr(employee.role)) return { error: "เฉพาะแอดมินและ HR เท่านั้นที่ลบเลขเอกสารได้" };
   const supabase = await createClient();
-  const { data: deleted, error } = await supabase.from("document_numbers").delete().eq("id", id).select("id");
+  const { error } = await supabase.from("document_numbers").delete().eq("id", id);
   if (error) return { error: error.message };
-  // RLS filters instead of erroring: no row back = nothing was deleted (migration 0076 not applied yet, or already gone)
-  if (!deleted || deleted.length === 0) return { error: "ลบไม่สำเร็จ — ไม่พบรายการ หรือยังไม่มีสิทธิ์ลบในฐานข้อมูล (ต้องรัน migration 0076)" };
   revalidatePath("/document-numbers");
   return { ok: true };
 }

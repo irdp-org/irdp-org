@@ -9,12 +9,6 @@ export const BOOK_HR = "เล่มงานบุคคล";
 export const ALL_BOOKS = [BOOK_INTERNAL, BOOK_EXTERNAL, BOOK_HR] as const;
 export type Book = (typeof ALL_BOOKS)[number];
 
-/** A category's label without its book prefix — what the tabs and the issue dialog show
- * ("ภายนอก 04.3 จัดซื้อ" → "04.3 จัดซื้อ", "งานบุคคล - คำสั่ง" → "คำสั่ง"). */
-export function categoryDisplayText(label: string): string {
-  return label.replace(/^งานบุคคล\s*-\s*/, "").replace(/^(ภายนอก|ภายใน)\s+/, "").trim() || label;
-}
-
 export function bookOf(label: string | null): Book {
   if (!label) return BOOK_INTERNAL;
   if (label.startsWith("ภายนอก")) return BOOK_EXTERNAL;
