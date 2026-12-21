@@ -106,6 +106,59 @@ export async function loadVanForm(id: string): Promise<VanForm | null> {
   };
 }
 
+// ───────────────────────── ใบจองห้องประชุม ─────────────────────────
+
+export type RoomForm = {
+  status: string;
+  /** Form date = the day the booking was made. */
+  date: string;
+  startAt: string;
+  endAt: string;
+  room: string;
+  /** What the meeting is about (room_bookings.title). */
+  title: string;
+  equipment: string[];
+  deptName: string;
+  headName: string;
+  requester: SignPerson & { full_name: string };
+  /** The requester's signature prints while the booking is in force (not once cancelled). */
+  requesterSigned: boolean;
+};
+
+/** Room bookings are readable by every signed-in employee (RLS `roomb_select using (true)`),
+ *  so any signed-in employee may print one — same rule as the van form. */
+export async function loadRoomForm(id: string): Promise<RoomForm | null> {
+  const admin = createAdminClient();
+  const { data: b } = await admin
+    .from("room_bookings")
+    .select("requester_id, room_id, title, start_at, end_at, status, equipment, created_at")
+    .eq("id", id)
+    .maybeSingle();
+  if (!b) return null;
+
+  const [{ data: room }, person, dept] = await Promise.all([
+    admin.from("rooms").select("name, size").eq("id", b.room_id).maybeSingle(),
+    people([b.requester_id]),
+    deptInfo(b.requester_id),
+  ]);
+  const requester = person.get(b.requester_id);
+  if (!requester) return null;
+
+  return {
+    status: b.status,
+    date: b.created_at,
+    startAt: b.start_at,
+    endAt: b.end_at,
+    room: [room?.name, room?.size ? `(${room.size})` : ""].filter(Boolean).join(" "),
+    title: b.title ?? "",
+    equipment: (b.equipment ?? []) as string[],
+    deptName: dept.name,
+    headName: dept.headName,
+    requester,
+    requesterSigned: b.status !== "cancelled",
+  };
+}
+
 // ───────────────────────────── ใบลา ─────────────────────────────
 
 export type LeaveForm = {

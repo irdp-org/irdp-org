@@ -24,6 +24,7 @@ import { RoomBookingSheet, type RoomOption } from "./RoomBookingSheet";
 import { RoomTimeline, type TimelineBooking } from "./RoomTimeline";
 import { deleteRoomBooking, generateRoomDoc } from "@/app/(app)/booking/actions";
 import { GenerateDocButton } from "./GenerateDocButton";
+import { PrintFormLink } from "@/components/print/PrintFormLink";
 
 export type RoomBookingRow = {
   id: string;
@@ -181,6 +182,7 @@ export function RoomBookingClient({ bookings, rooms, currentEmployeeId, canEdit 
                 <Pencil className="h-4 w-4" />
               </Button>
             )}
+            <PrintFormLink href={`/print/room/${b.id}`} label="พิมพ์ใบจองห้อง" />
             <GenerateDocButton id={b.id} generate={generateRoomDoc} label="ออกใบจองห้อง" />
             {(canEdit || (isMine && new Date(b.end_at).getTime() > nowMs)) && (
               <AlertDialog>

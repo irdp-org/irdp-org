@@ -246,12 +246,12 @@ export function MonthView({
                       {ev.description && (
                         <p className="text-xs text-foreground/70 mt-0.5 break-words">{ev.description}</p>
                       )}
-                      {/* The booking form, printable straight from the calendar (every van booking is visible here). */}
-                      {ev.source_module === "van" && ev.source_id && (
+                      {/* The booking form, printable straight from the calendar (every van/room booking is visible here). */}
+                      {(ev.source_module === "van" || ev.source_module === "room") && ev.source_id && (
                         <div className="mt-2">
                           <Button asChild type="button" variant="outline" size="sm" className="gap-1 text-xs">
-                            <a href={`/print/van/${ev.source_id}`} target="_blank" rel="noopener noreferrer">
-                              <Printer className="h-3.5 w-3.5" /> พิมพ์ใบจองรถ
+                            <a href={`/print/${ev.source_module}/${ev.source_id}`} target="_blank" rel="noopener noreferrer">
+                              <Printer className="h-3.5 w-3.5" /> {ev.source_module === "van" ? "พิมพ์ใบจองรถ" : "พิมพ์ใบจองห้อง"}
                             </a>
                           </Button>
                         </div>
