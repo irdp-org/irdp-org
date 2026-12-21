@@ -62,7 +62,30 @@ export type VanForm = {
   tollway: boolean;
   fuel: boolean;
   otherExpense: string;
+  approval: BookingApprovalInfo;
 };
+
+/** The head-of-department box: their signature + the real date once they approved in the system (0077). */
+export type BookingApprovalInfo = {
+  /** null = booked before the approval step existed → the box stays for signing by hand. */
+  status: "pending" | "approved" | "rejected" | null;
+  approver: SignPerson | null;
+  approvedAt: string | null;
+  /** Approved with nobody above the requester in the department (same rule as leave). */
+  autoApproved: boolean;
+};
+
+function approvalInfo(
+  b: { approval_status: "pending" | "approved" | "rejected" | null; approver_id: string | null; decided_at: string | null },
+  person: Map<string, PersonRow>
+): BookingApprovalInfo {
+  return {
+    status: b.approval_status,
+    approver: b.approver_id ? person.get(b.approver_id) ?? null : null,
+    approvedAt: b.approval_status === "approved" ? b.decided_at : null,
+    autoApproved: b.approval_status === "approved" && !b.approver_id,
+  };
+}
 
 /** Van bookings are readable by every signed-in employee (RLS `van_select using (true)`,
  *  the booking page and the calendar list them all), so any signed-in employee may print one. */
@@ -70,7 +93,7 @@ export async function loadVanForm(id: string): Promise<VanForm | null> {
   const admin = createAdminClient();
   const { data: b } = await admin
     .from("van_bookings")
-    .select("requester_id, driver_id, vehicle_id, destination, purpose, start_at, end_at, status, has_tollway, has_fuel, other_expense, created_at")
+    .select("requester_id, driver_id, vehicle_id, destination, purpose, start_at, end_at, status, has_tollway, has_fuel, other_expense, created_at, approval_status, approver_id, decided_at")
     .eq("id", id)
     .maybeSingle();
   if (!b) return null;
@@ -82,7 +105,7 @@ export async function loadVanForm(id: string): Promise<VanForm | null> {
   ]);
   const driverId = b.driver_id ?? vehicle?.driver_id ?? null;
   const paxIds = (pax ?? []).map((p) => p.employee_id);
-  const person = await people([b.requester_id, driverId, ...paxIds]);
+  const person = await people([b.requester_id, driverId, b.approver_id, ...paxIds]);
   const requester = person.get(b.requester_id);
   if (!requester) return null;
 
@@ -103,6 +126,7 @@ export async function loadVanForm(id: string): Promise<VanForm | null> {
     tollway: b.has_tollway,
     fuel: b.has_fuel,
     otherExpense: b.other_expense ?? "",
+    approval: approvalInfo(b, person),
   };
 }
 
@@ -123,6 +147,7 @@ export type RoomForm = {
   requester: SignPerson & { full_name: string };
   /** The requester's signature prints while the booking is in force (not once cancelled). */
   requesterSigned: boolean;
+  approval: BookingApprovalInfo;
 };
 
 /** Room bookings are readable by every signed-in employee (RLS `roomb_select using (true)`),
@@ -131,14 +156,14 @@ export async function loadRoomForm(id: string): Promise<RoomForm | null> {
   const admin = createAdminClient();
   const { data: b } = await admin
     .from("room_bookings")
-    .select("requester_id, room_id, title, start_at, end_at, status, equipment, created_at")
+    .select("requester_id, room_id, title, start_at, end_at, status, equipment, created_at, approval_status, approver_id, decided_at")
     .eq("id", id)
     .maybeSingle();
   if (!b) return null;
 
   const [{ data: room }, person, dept] = await Promise.all([
     admin.from("rooms").select("name, size").eq("id", b.room_id).maybeSingle(),
-    people([b.requester_id]),
+    people([b.requester_id, b.approver_id]),
     deptInfo(b.requester_id),
   ]);
   const requester = person.get(b.requester_id);
@@ -156,6 +181,7 @@ export async function loadRoomForm(id: string): Promise<RoomForm | null> {
     headName: dept.headName,
     requester,
     requesterSigned: b.status !== "cancelled",
+    approval: approvalInfo(b, person),
   };
 }
 

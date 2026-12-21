@@ -29,6 +29,8 @@ export type ApprovalActionT = "approve" | "reject" | "return" | "cancel" | "ackn
 export type AssetStatusT = "in_stock" | "assigned" | "returned" | "broken" | "disposed";
 export type AssignStatusT = "pending_accept" | "accepted" | "returned";
 export type BookingStatusT = "booked" | "cancelled";
+// 0077_booking_approval.sql — NULL on a booking = made before the approval step existed.
+export type BookingApprovalT = "pending" | "approved" | "rejected";
 export type CalTypeT = "holiday" | "meeting" | "merit" | "activity" | "leave" | "booking";
 export type CalScopeT = "org" | "dept" | "personal";
 export type StockTxKindT = "purchase" | "deduct" | "return" | "adjust";
@@ -777,6 +779,10 @@ export interface Database {
         has_fuel: boolean;
         other_expense: string | null;
         generated_doc_url: string | null;
+        approval_status: BookingApprovalT | null;
+        approver_id: string | null;
+        decided_at: string | null;
+        decision_note: string | null;
         created_at: string;
         updated_at: string;
       }>;
@@ -800,6 +806,10 @@ export interface Database {
         status: BookingStatusT;
         equipment: string[];
         generated_doc_url: string | null;
+        approval_status: BookingApprovalT | null;
+        approver_id: string | null;
+        decided_at: string | null;
+        decision_note: string | null;
         created_at: string;
         updated_at: string;
       }>;
@@ -1361,6 +1371,7 @@ export interface Database {
       asset_status_t: AssetStatusT;
       assign_status_t: AssignStatusT;
       booking_status_t: BookingStatusT;
+      booking_approval_t: BookingApprovalT;
       cal_type_t: CalTypeT;
       cal_scope_t: CalScopeT;
       qms_doc_type_t: QmsDocTypeT;

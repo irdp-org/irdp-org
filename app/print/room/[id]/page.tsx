@@ -27,7 +27,8 @@ export default async function RoomFormPage({ params }: { params: Promise<{ id: s
       <div className="no-print sticky top-0 z-10 flex items-center justify-between border-b bg-white px-4 py-3 text-sm">
         <span>
           ใบจองห้องประชุม {f.requester.full_name}
-          {f.status === "cancelled" && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700">ยกเลิกแล้ว</span>}
+          {f.status === "cancelled" && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700">{f.approval.status === "rejected" ? "ไม่อนุมัติ (ยกเลิกแล้ว)" : "ยกเลิกแล้ว"}</span>}
+          {f.status !== "cancelled" && f.approval.status === "pending" && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700">รอหัวหน้าฝ่ายอนุมัติ</span>}
         </span>
         <PrintButton />
       </div>

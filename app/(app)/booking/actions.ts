@@ -17,6 +17,8 @@ import {
 } from "@/lib/booking-google";
 import { generateDocFromTemplate, stampSignatureAtMarker, docIdFromUrl } from "@/lib/google-docs";
 import { sendMail } from "@/lib/gmail";
+import { canDecideBooking, patchBooking, settleBookingApproval } from "@/lib/booking-approval";
+import { BOOKING_KIND_LABEL, type BookingKind } from "@/lib/booking-approval-const";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -298,6 +300,9 @@ export async function createVanBooking(formData: FormData) {
   // Push to Google Calendar (DB trigger already created calendar_events row)
   await pushVanToGoogle(booking.id);
 
+  // The slot is held already; now the department head gets to approve (or it is auto-approved).
+  await settleBookingApproval("van", booking.id, employee, `${employee.full_name} ขอจองรถตู้${dest ? " " + dest : ""} ${when}`);
+
   revalidateAll();
   return { ok: true, id: booking.id };
 }
@@ -400,6 +405,13 @@ export async function updateVanBooking(id: string, formData: FormData) {
 
   await pushVanToGoogle(id);
 
+  // A requester who changes the booking sends it back for approval (the head approved
+  // the old details). hr/admin correcting someone else's booking leave the decision alone.
+  if (auth.live && auth.employee.id === current.requester_id) {
+    const dest = destination ? ` ไป${destination}` : "";
+    await settleBookingApproval("van", id, auth.employee, `${auth.employee.full_name} แก้ไขการจองรถตู้${dest} ${fmtDate(startAt)}`);
+  }
+
   revalidateAll();
   return { ok: true };
 }
@@ -488,6 +500,14 @@ export async function createRoomBooking(formData: FormData) {
 
   // Push to Google Calendar (DB trigger already created calendar_events row)
   await pushRoomToGoogle(booking.id, room?.name ?? null, title, startAt, endAt);
+
+  // The slot is held already; now the department head gets to approve (or it is auto-approved).
+  await settleBookingApproval(
+    "room",
+    booking.id,
+    employee,
+    `${employee.full_name} ขอจอง${room?.name ?? "ห้องประชุม"}${title ? ` (${title})` : ""} ${fmtDate(startAt)}`
+  );
 
   revalidateAll();
   return { ok: true, id: booking.id };
@@ -943,6 +963,79 @@ export async function updateRoomBooking(id: string, formData: FormData) {
   const { data: room } = await admin.from("rooms").select("name").eq("id", roomId).single();
   await pushRoomToGoogle(id, room?.name ?? null, title, startAt, endAt);
 
+  // A requester who changes the booking sends it back for approval (the head approved
+  // the old details). hr/admin correcting someone else's booking leave the decision alone.
+  if (auth.live && auth.employee.id === current.requester_id) {
+    await settleBookingApproval(
+      "room",
+      id,
+      auth.employee,
+      `${auth.employee.full_name} แก้ไขการจอง${room?.name ?? "ห้องประชุม"}${title ? ` (${title})` : ""} ${fmtDate(startAt)}`
+    );
+  }
+
   revalidateAll();
   return { ok: true };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Head-of-department approval (van + room) — migration 0077
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** The department head (or admin) approves or rejects a booking waiting for approval.
+ * A rejection cancels the booking — the slot is freed and removed from the calendars —
+ * and always carries a reason; the requester is notified either way. */
+export async function decideBooking(kind: BookingKind, id: string, decision: "approve" | "reject", note: string) {
+  try {
+    const me = await getCurrentEmployee();
+    if (!me) return { error: "unauthorized" };
+    const admin = createAdminClient();
+
+    const row =
+      kind === "van"
+        ? (await admin.from("van_bookings").select("requester_id, status, approval_status, start_at, destination").eq("id", id).maybeSingle()).data
+        : (await admin.from("room_bookings").select("requester_id, status, approval_status, start_at, title").eq("id", id).maybeSingle()).data;
+    if (!row) return { error: "ไม่พบรายการจอง" };
+    if (row.status !== "booked" || row.approval_status !== "pending") {
+      return { error: "รายการนี้ไม่ได้อยู่ระหว่างรออนุมัติแล้ว (อาจถูกตัดสินหรือยกเลิกไปแล้ว)" };
+    }
+
+    const { data: requester } = await admin.from("employees").select("id, full_name, department_id").eq("id", row.requester_id).single();
+    if (!requester || !canDecideBooking(me, requester)) return { error: "คุณไม่มีสิทธิ์อนุมัติรายการนี้" };
+
+    const reason = note.trim();
+    if (decision === "reject" && !reason) return { error: "กรุณาระบุเหตุผลที่ไม่อนุมัติ" };
+
+    const now = new Date().toISOString();
+    if (decision === "reject") {
+      // Read the Google event BEFORE cancelling (the DB trigger removes the calendar row on cancel)
+      if (kind === "van") await deleteVanFromGoogle(id);
+      else await deleteRoomFromGoogle(id);
+    }
+    const { data: changed, error } = await patchBooking(
+      kind,
+      id,
+      decision === "reject"
+        ? { status: "cancelled", approval_status: "rejected", approver_id: me.id, decided_at: now, decision_note: reason }
+        : { approval_status: "approved", approver_id: me.id, decided_at: now, decision_note: reason || null },
+      { onlyIfPending: true }
+    );
+    if (error) return { error: error.message };
+    if (!changed?.length) return { error: "รายการนี้ถูกตัดสินไปแล้ว" };
+
+    const what = `${BOOKING_KIND_LABEL[kind]} ${fmtDate(row.start_at)}`;
+    await notify({
+      userId: row.requester_id,
+      type: decision === "approve" ? "booking_approved" : "booking_rejected",
+      title: decision === "approve" ? `อนุมัติการจอง${BOOKING_KIND_LABEL[kind]}แล้ว` : `ไม่อนุมัติการจอง${BOOKING_KIND_LABEL[kind]} (ยกเลิกการจองให้แล้ว)`,
+      body: decision === "approve" ? `${me.full_name} อนุมัติการจอง${what}` : `${me.full_name}: ${reason} — ${what}`,
+      link: "/booking",
+    });
+
+    revalidateAll();
+    return { ok: true };
+  } catch (err) {
+    console.error("[booking] decideBooking failed", err);
+    return { error: "ดำเนินการไม่สำเร็จ กรุณาลองอีกครั้ง" };
+  }
 }

@@ -23,6 +23,7 @@ import { VanBookingSheet, type EmployeeOption } from "./VanBookingSheet";
 import { deleteVanBooking, generateVanDoc } from "@/app/(app)/booking/actions";
 import { GenerateDocButton } from "./GenerateDocButton";
 import { PrintFormLink } from "@/components/print/PrintFormLink";
+import { BookingApprovalBadge, type BookingApproval } from "./BookingApprovalBadge";
 import { VanBookingHistory } from "./VanBookingHistory";
 import { cn } from "@/lib/utils";
 
@@ -41,6 +42,8 @@ export type VanBookingRow = {
   other_expense: string | null;
   passengers: { employee_id: string; full_name: string }[];
   generated_doc_url: string | null;
+  /** null = made before the approval step existed. */
+  approval_status: BookingApproval;
 };
 
 export type VehicleInfo = {
@@ -133,6 +136,7 @@ export function VanBookingClient({
         <div className="flex items-center gap-1.5">
           <span className="font-medium text-foreground">{b.requester_name}</span>
           {b.requester_id === currentEmployeeId && <Badge variant="secondary" className="text-xs">ฉัน</Badge>}
+          <BookingApprovalBadge status={b.approval_status} />
         </div>
       ),
     },

@@ -37,12 +37,17 @@ export type Approvers = {
   autoReason: string | null;
 };
 
-export async function resolveApprovers(requester: { id: string; role: string; department_id: string | null }): Promise<Approvers> {
+/** `who` is how the requester is named in the reasons ("ผู้เบิก" for stock slips, "ผู้จอง" for bookings) —
+ *  the rule itself is shared so every approval flow treats heads / execs / headless departments alike. */
+export async function resolveApprovers(
+  requester: { id: string; role: string; department_id: string | null },
+  who = "ผู้เบิก"
+): Promise<Approvers> {
   if (requester.role === "dept_head" || requester.role === "exec") {
-    return { headIds: [], auto: true, autoReason: "ผู้เบิกเป็นหัวหน้าฝ่าย/ผู้บริหาร — ไม่มีผู้อนุมัติเหนือขึ้นไปในฝ่าย" };
+    return { headIds: [], auto: true, autoReason: `${who}เป็นหัวหน้าฝ่าย/ผู้บริหาร — ไม่มีผู้อนุมัติเหนือขึ้นไปในฝ่าย` };
   }
   if (!requester.department_id) {
-    return { headIds: [], auto: true, autoReason: "ผู้เบิกไม่มีฝ่ายสังกัด — อนุมัติอัตโนมัติ" };
+    return { headIds: [], auto: true, autoReason: `${who}ไม่มีฝ่ายสังกัด — อนุมัติอัตโนมัติ` };
   }
   const { data: heads } = await createAdminClient()
     .from("employees")

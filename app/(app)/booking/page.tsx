@@ -11,6 +11,7 @@ import {
 import { RoomBookingClient, type RoomBookingRow } from "@/components/booking/RoomBookingClient";
 import { CameraBookingClient, type CameraBookingRow } from "@/components/booking/CameraBookingClient";
 import { BookingCalendar } from "@/components/booking/BookingCalendar";
+import { BookingApprovalList, type BookingApprovalItem } from "@/components/booking/BookingApprovalList";
 import type { RoomOption } from "@/components/booking/RoomBookingSheet";
 import type { EmployeeOption } from "@/components/booking/VanBookingSheet";
 import {
@@ -50,14 +51,14 @@ export default async function BookingPage({
     supabase.from("rooms").select("id, name, size").eq("active", true).order("name"),
     supabase
       .from("van_bookings")
-      .select("id, vehicle_id, requester_id, driver_id, destination, purpose, start_at, end_at, status, has_tollway, has_fuel, other_expense, generated_doc_url")
+      .select("id, vehicle_id, requester_id, driver_id, destination, purpose, start_at, end_at, status, has_tollway, has_fuel, other_expense, generated_doc_url, approval_status")
       .eq("status", "booked")
       .gte("end_at", now)
       .lte("start_at", horizon)
       .order("start_at"),
     supabase
       .from("room_bookings")
-      .select("id, room_id, requester_id, title, start_at, end_at, status, equipment")
+      .select("id, room_id, requester_id, title, start_at, end_at, status, equipment, approval_status")
       .eq("status", "booked")
       .gte("end_at", now)
       .lte("start_at", horizon)
@@ -134,6 +135,7 @@ export default async function BookingPage({
     other_expense: b.other_expense,
     passengers: passengersByBooking.get(b.id) ?? [],
     generated_doc_url: b.generated_doc_url,
+    approval_status: b.approval_status,
   }));
 
   // ── Shaped data for rooms ──────────────────────────────────────────────────
@@ -153,6 +155,7 @@ export default async function BookingPage({
     end_at: b.end_at,
     status: b.status as "booked" | "cancelled",
     equipment: b.equipment ?? [],
+    approval_status: b.approval_status,
   }));
 
   // ── Shaped data for camera ──────────────────────────────────────────────────
@@ -182,7 +185,7 @@ export default async function BookingPage({
   const [{ data: calVan }, { data: calRoom }, { data: calCamera }] = await Promise.all([
     supabase
       .from("van_bookings")
-      .select("id, vehicle_id, requester_id, destination, purpose, start_at, end_at, status, has_tollway, has_fuel, other_expense, generated_doc_url"),
+      .select("id, vehicle_id, requester_id, destination, purpose, start_at, end_at, status, has_tollway, has_fuel, other_expense, generated_doc_url, approval_status"),
     supabase.from("room_bookings").select("id, requester_id, room_id, title, start_at, end_at, status, equipment"),
     supabase.from("camera_bookings").select("id, requester_id, location, purpose, start_at, end_at, status"),
   ]);
@@ -228,6 +231,7 @@ export default async function BookingPage({
       .filter((p) => p.booking_id === b.id)
       .map((p) => ({ employee_id: p.employee_id, full_name: calNameById.get(p.employee_id) ?? "—" })),
     generated_doc_url: b.generated_doc_url,
+    approval_status: b.approval_status,
   }));
 
   const calendarEvents = [
@@ -300,9 +304,62 @@ export default async function BookingPage({
     })),
   ];
 
+  // ── Bookings waiting for this person to approve (department heads and admin) ──
+  const isDecider = employee.role === "admin" || employee.role === "dept_head";
+  let approvalItems: BookingApprovalItem[] = [];
+  if (isDecider) {
+    const [{ data: pendVan }, { data: pendRoom }] = await Promise.all([
+      supabase
+        .from("van_bookings")
+        .select("id, requester_id, destination, purpose, start_at, end_at")
+        .eq("status", "booked")
+        .eq("approval_status", "pending")
+        .order("start_at"),
+      supabase
+        .from("room_bookings")
+        .select("id, requester_id, room_id, title, start_at, end_at")
+        .eq("status", "booked")
+        .eq("approval_status", "pending")
+        .order("start_at"),
+    ]);
+    const requesterIds = [...new Set([...(pendVan ?? []), ...(pendRoom ?? [])].map((b) => b.requester_id))];
+    const { data: requesters } = requesterIds.length
+      ? await supabase.from("employee_directory").select("id, full_name, department_id").in("id", requesterIds)
+      : { data: [] };
+    const requesterById = new Map((requesters ?? []).map((r) => [r.id, r]));
+    // Same rule as decideBooking: admin sees every pending booking, a head only their own department's (never their own).
+    const mine = (requesterId: string) => {
+      if (employee.role === "admin") return true;
+      const r = requesterById.get(requesterId);
+      return !!r && !!employee.department_id && r.department_id === employee.department_id && r.id !== employee.id;
+    };
+    approvalItems = [
+      ...(pendVan ?? []).filter((b) => mine(b.requester_id)).map((b) => ({
+        kind: "van" as const,
+        id: b.id,
+        requester_name: requesterById.get(b.requester_id)?.full_name ?? "—",
+        what: `รถตู้${b.destination ? ` ไป${b.destination}` : ""}`,
+        detail: b.purpose,
+        start_at: b.start_at,
+        end_at: b.end_at,
+      })),
+      ...(pendRoom ?? []).filter((b) => mine(b.requester_id)).map((b) => ({
+        kind: "room" as const,
+        id: b.id,
+        requester_name: requesterById.get(b.requester_id)?.full_name ?? "—",
+        what: roomNameById.get(b.room_id) ?? "ห้องประชุม",
+        detail: b.title,
+        start_at: b.start_at,
+        end_at: b.end_at,
+      })),
+    ].sort((a, b) => a.start_at.localeCompare(b.start_at));
+  }
+
   const { tab } = await searchParams;
   const defaultTab =
-    tab === "room" ? "room" : tab === "camera" ? "camera" : tab === "calendar" ? "calendar" : "van";
+    tab === "approvals" && isDecider
+      ? "approvals"
+      : tab === "room" ? "room" : tab === "camera" ? "camera" : tab === "calendar" ? "calendar" : "van";
   const userCanEdit = canEdit(employee.role);
 
   // ── Export data (hr/admin only, last 90 days) ─────────────────────────────
@@ -386,6 +443,14 @@ export default async function BookingPage({
             <TabsTrigger value="van" className="flex-1">รถตู้</TabsTrigger>
             <TabsTrigger value="room" className="flex-1">ห้องประชุม</TabsTrigger>
             <TabsTrigger value="camera" className="flex-1">กล้อง</TabsTrigger>
+            {isDecider && (
+              <TabsTrigger value="approvals" className="flex-1 gap-1">
+                รออนุมัติ
+                {approvalItems.length > 0 && (
+                  <span className="rounded-full bg-amber-500 px-1.5 text-[10px] font-medium leading-4 text-white">{approvalItems.length}</span>
+                )}
+              </TabsTrigger>
+            )}
           </TabsList>
 
           <TabsContent value="calendar">
@@ -426,6 +491,12 @@ export default async function BookingPage({
               canEdit={userCanEdit}
             />
           </TabsContent>
+
+          {isDecider && (
+            <TabsContent value="approvals">
+              <BookingApprovalList items={approvalItems} />
+            </TabsContent>
+          )}
         </Tabs>
         {userCanEdit && (
           <BookingExportPanel vanRows={vanExportRows} roomRows={roomExportRows} />

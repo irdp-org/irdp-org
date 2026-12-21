@@ -25,6 +25,7 @@ import { RoomTimeline, type TimelineBooking } from "./RoomTimeline";
 import { deleteRoomBooking, generateRoomDoc } from "@/app/(app)/booking/actions";
 import { GenerateDocButton } from "./GenerateDocButton";
 import { PrintFormLink } from "@/components/print/PrintFormLink";
+import { BookingApprovalBadge, type BookingApproval } from "./BookingApprovalBadge";
 
 export type RoomBookingRow = {
   id: string;
@@ -36,6 +37,8 @@ export type RoomBookingRow = {
   end_at: string;
   status: "booked" | "cancelled";
   equipment: string[];
+  /** null = made before the approval step existed. */
+  approval_status: BookingApproval;
 };
 
 type Props = {
@@ -126,6 +129,7 @@ export function RoomBookingClient({ bookings, rooms, currentEmployeeId, canEdit 
         <div className="flex items-center gap-1.5">
           <span className="font-medium text-foreground">{b.title ?? "(ไม่ระบุหัวข้อ)"}</span>
           {b.requester_id === currentEmployeeId && <Badge variant="secondary" className="text-xs">ฉัน</Badge>}
+          <BookingApprovalBadge status={b.approval_status} />
         </div>
       ),
     },

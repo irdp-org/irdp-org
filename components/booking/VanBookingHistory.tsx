@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/shell/EmptyState";
 import { GenerateDocButton } from "./GenerateDocButton";
 import { PrintFormLink } from "@/components/print/PrintFormLink";
+import { BookingApprovalBadge } from "./BookingApprovalBadge";
 import { generateVanDoc } from "@/app/(app)/booking/actions";
 import { bkkDateKey } from "@/lib/format-th";
 import { cn } from "@/lib/utils";
@@ -177,6 +178,7 @@ export function VanBookingHistory({
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     {b.status === "cancelled" && <Badge variant="outline" className="text-xs">ยกเลิก</Badge>}
+                    {b.status === "booked" && <BookingApprovalBadge status={b.approval_status} />}
                     {mine && <Badge variant="secondary" className="text-xs">ฉัน</Badge>}
                   </div>
                 </div>

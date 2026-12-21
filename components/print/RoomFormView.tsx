@@ -40,10 +40,14 @@ export function RoomFormView({ f }: { f: RoomForm }) {
           signedAt={f.requesterSigned ? f.date : null}
           showPosition={false}
         />
+        {/* Signed in the system by the head (their signature + the real date); a booking still
+         * waiting, or made before the approval step existed, keeps the box for signing by hand. */}
         <Sign
           role="ผู้อนุมัติ (หัวหน้าฝ่าย)"
-          person={f.headName ? { full_name: f.headName } : null}
+          person={f.approval.approver ?? (f.headName ? { full_name: f.headName } : null)}
+          signedAt={f.approval.approver ? f.approval.approvedAt : null}
           showPosition={false}
+          note={f.approval.autoApproved ? "(อนุมัติอัตโนมัติ — ไม่มีผู้อนุมัติเหนือขึ้นไปในฝ่าย)" : null}
         />
       </div>
     </div>
