@@ -43,6 +43,9 @@ create table if not exists qms_record_rules (
   destruction_method   text,
   destruction_approver text,
   personal_data        text,                    -- AI first pass — DPO confirms
+  numbering            jsonb not null default '{"kind":"free"}',
+                       -- {kind: auto|round|project_id|system|free, pattern, counter, reset, source}
+                       -- e.g. FM-QMS-09-01 {"kind":"auto","pattern":"CAR-{ปปปป}-{ลลล}","counter":"CAR","reset":"year_be"}
   valid_from           date not null default current_date,
   valid_to             date,                    -- set when the form is cancelled or the rule is replaced
   replaced_by          uuid references qms_record_rules(id),
@@ -85,6 +88,25 @@ create table if not exists qms_record_files (
   sort_order     int not null default 0
 );
 
+-- Running numbers the system issues itself (numbering.kind = auto | round), per Buddhist year.
+-- Same idea as fn_next_docnum_seq for ออกเลขเอกสาร: one row per counter+year, bumped atomically,
+-- so two people filing a CAR at the same moment can never get the same number.
+create table if not exists qms_record_counters (
+  counter  text not null,          -- 'CAR', 'AUDIT_ROUND', 'REVIEW_ROUND' …
+  year_be  int  not null,
+  last_seq int  not null default 0,
+  primary key (counter, year_be)
+);
+alter table qms_record_counters enable row level security;  -- no policies: service role only
+
+create or replace function fn_next_record_seq(p_counter text, p_year_be int) returns int
+language sql security definer set search_path = public as $$
+  insert into qms_record_counters (counter, year_be, last_seq) values (p_counter, p_year_be, 1)
+  on conflict (counter, year_be) do update set last_seq = qms_record_counters.last_seq + 1
+  returning last_seq;
+$$;
+revoke all on function fn_next_record_seq(text, int) from public, anon, authenticated;
+
 -- A rule accepts uploads only while its form (or, without a form, its PM) is published.
 create or replace view qms_record_rules_open as
 select r.*,
@@ -108,7 +130,10 @@ create policy qms_record_rules_select on qms_record_rules for select to authenti
 create policy qms_records_select on qms_records for select to authenticated using (
   submitted_by = current_employee_id()
   or is_admin() or is_dcc() or is_qmr()
-  -- option (pending the user's answer): or (not confidential and is_dept_head_of(department_id))
+  -- decided 22 ธ.ค. 2569: a department head sees their department's records, except restricted ones
+  or (not confidential and exists (
+        select 1 from employees e
+        where e.id = current_employee_id() and e.role = 'dept_head' and e.department_id = qms_records.department_id))
 );
 create policy qms_record_files_select on qms_record_files for select to authenticated using (
   exists (select 1 from qms_records r where r.id = record_id)   -- inherits qms_records visibility

@@ -16,6 +16,13 @@
       "event": 32,
       "forever": 15,
       "manual": 29
+    },
+    "numbering": {
+      "auto": 1,
+      "round": 10,
+      "project_id": 11,
+      "system": 2,
+      "free": 202
     }
   },
   "rules": [
@@ -36,6 +43,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "system",
+        "pattern": "ตามประกาศ เรื่อง การกำหนดเลขที่หนังสือออกและการใช้อักษรย่อ (เมนูออกเลขเอกสาร)",
+        "source": "PM-DCC-01 ข้อ 1.1"
       },
       "confidential": false,
       "retention": {
@@ -69,6 +81,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "system",
+        "pattern": "DAR-{ปปปป}-{ลลลล}",
+        "source": "ระบบ DAR"
       },
       "confidential": true,
       "retention": {
@@ -104,6 +121,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "3 ปี",
@@ -136,6 +158,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -171,6 +198,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "3 ปี",
@@ -203,6 +235,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -237,6 +274,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "3 ปี",
@@ -269,6 +311,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -303,6 +350,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "3 ปี",
@@ -335,6 +387,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -369,6 +426,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "เก็บไว้จนกว่า จะมีการ เปลี่ยนแปลง",
@@ -401,6 +463,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -436,6 +503,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "เก็บเฉพาะ เอกสารล่าสุด",
@@ -468,6 +540,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -502,6 +579,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "หลังจากได้ อัตรากำลังแล้ว",
@@ -534,6 +616,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -568,6 +655,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "จนกว่าจะพ้น สภาพการเป็นพนักงาน²",
@@ -600,6 +692,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -634,6 +731,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "จนกว่าจะพ้น สภาพการเป็นพนักงาน²",
@@ -666,6 +768,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -700,6 +807,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "จนกว่าจะพ้น สภาพการเป็นพนักงาน²",
@@ -732,6 +844,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -766,6 +883,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "จนกว่าจะพ้น สภาพการเป็นพนักงาน²",
@@ -798,6 +920,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -832,6 +959,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "จนกว่าจะพ้น สภาพการเป็นพนักงาน²",
@@ -864,6 +996,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -898,6 +1035,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "จนกว่าจะพ้น สภาพการเป็นพนักงาน²",
@@ -930,6 +1072,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -964,6 +1111,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "ตลอดไป",
@@ -996,6 +1148,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -1030,6 +1187,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "2 ปี",
@@ -1062,6 +1224,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -1096,6 +1263,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "1 ปี",
@@ -1128,6 +1300,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -1163,6 +1340,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "1 ปี",
@@ -1195,6 +1377,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -1229,6 +1416,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "ตลอดอายุงานของพนักงาน",
@@ -1261,6 +1453,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -1295,6 +1492,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "ตลอดอายุงานของพนักงาน",
@@ -1327,6 +1529,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -1362,6 +1569,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "5 ปี*",
@@ -1396,6 +1608,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี*",
@@ -1429,6 +1646,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -1465,6 +1687,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "ฉบับปัจจุบัน + ฉบับเก่า 5 ปี*",
@@ -1500,6 +1727,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "อายุการใช้งาน + 5 ปี*",
@@ -1533,6 +1765,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -1568,6 +1805,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "5 ปี*",
@@ -1601,6 +1843,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -1636,6 +1883,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "5 ปี*",
@@ -1668,6 +1920,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -1704,6 +1961,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "สิ้นสุดสัญญา + 10 ปี*",
@@ -1737,6 +1999,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -1772,6 +2039,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "10 ปี*",
@@ -1805,6 +2077,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -1840,6 +2117,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "5 ปี*",
@@ -1874,6 +2156,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "1 ปี",
@@ -1906,6 +2193,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -1941,6 +2233,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "ตลอดไป",
@@ -1974,6 +2271,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -2009,6 +2311,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "2 ปี",
@@ -2042,6 +2349,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -2077,6 +2389,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "2 ปี",
@@ -2111,6 +2428,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "1 ปี",
@@ -2143,6 +2465,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -2178,6 +2505,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "2 ปี",
@@ -2211,6 +2543,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -2246,6 +2583,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "2 ปี",
@@ -2279,6 +2621,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -2314,6 +2661,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "จนกว่าจะได้รับคืนทรัพย์สินที่ยืม",
@@ -2347,6 +2699,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -2382,6 +2739,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "ตลอดไป",
@@ -2415,6 +2777,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -2450,6 +2817,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "1 ปี",
@@ -2484,6 +2856,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "2 ปี",
@@ -2517,6 +2894,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "ตามที่ระบุใน PM-FIN-01",
@@ -2549,6 +2931,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -2584,6 +2971,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "2 ปี",
@@ -2616,6 +3008,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -2651,6 +3048,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "2 ปี",
@@ -2685,6 +3087,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "2 ปี",
@@ -2718,6 +3125,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "2 ปี",
@@ -2750,6 +3162,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -2785,6 +3202,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "2 ปี",
@@ -2817,6 +3239,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -2852,6 +3279,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "1 ปี หลังส่งมอบงาน",
@@ -2885,6 +3317,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -2920,6 +3357,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "1 ปี",
@@ -2953,6 +3395,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -2988,6 +3435,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "5 ปี",
@@ -3022,6 +3474,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "1 ปี",
@@ -3055,6 +3512,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -3091,6 +3553,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -3124,6 +3591,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "3 ปี",
@@ -3156,6 +3628,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -3191,6 +3668,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -3223,6 +3705,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -3258,6 +3745,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -3291,6 +3783,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -3326,6 +3823,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "5 ปี",
@@ -3359,6 +3861,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -3395,6 +3902,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -3428,6 +3940,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -3463,6 +3980,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -3497,6 +4019,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "5 ปี",
@@ -3530,6 +4057,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -3566,6 +4098,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "อายุกรมธรรม์ + 5 ปี",
@@ -3601,6 +4138,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -3633,6 +4175,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -3667,6 +4214,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "5 ปี",
@@ -3699,6 +4251,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -3733,6 +4290,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "5 ปี",
@@ -3766,6 +4328,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "ตลอดไป",
@@ -3798,6 +4365,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -3833,6 +4405,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "5 ปี",
@@ -3865,6 +4442,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -3900,6 +4482,11 @@
         "alternatives": null,
         "group_by": "project"
       },
+      "numbering": {
+        "kind": "project_id",
+        "pattern": null,
+        "source": "PM-FIN-01 / SD-PLAN-02 (ยังไม่มีไฟล์)"
+      },
       "confidential": true,
       "retention": {
         "text": "5 ปี",
@@ -3932,6 +4519,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -3967,6 +4559,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "5 ปี นับแต่วันปิดบัญชี",
@@ -4001,6 +4598,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "5 ปี",
@@ -4034,6 +4636,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "5 ปี",
@@ -4066,6 +4673,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -4101,6 +4713,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "5 ปี นับแต่วันปิดบัญชี",
@@ -4134,6 +4751,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -4169,6 +4791,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "3 ปี",
@@ -4202,6 +4829,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "เก็บไว้จนกว่าจะมี การเปลี่ยนแปลง",
@@ -4234,6 +4866,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -4269,6 +4906,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "5 ปี นับแต่วันปิดบัญชี",
@@ -4302,6 +4944,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -4337,6 +4984,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "5 ปี",
@@ -4369,6 +5021,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -4403,6 +5060,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "1 ปี",
@@ -4435,6 +5097,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -4469,6 +5136,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "5 ปี*",
@@ -4501,6 +5173,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -4535,6 +5212,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "5 ปี*",
@@ -4567,6 +5249,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -4601,6 +5288,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "5 ปี*",
@@ -4633,6 +5325,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -4667,6 +5364,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "5 ปี*",
@@ -4699,6 +5401,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -4733,6 +5440,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "5 ปี*",
@@ -4765,6 +5477,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -4799,6 +5516,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "5 ปี*",
@@ -4831,6 +5553,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -4865,6 +5592,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "5 ปี*",
@@ -4897,6 +5629,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -4931,6 +5668,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "5 ปี*",
@@ -4963,6 +5705,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -4997,6 +5744,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "5 ปี*",
@@ -5029,6 +5781,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -5063,6 +5820,11 @@
         "alternatives": null,
         "group_by": "project"
       },
+      "numbering": {
+        "kind": "project_id",
+        "pattern": null,
+        "source": "PM-FIN-01 / SD-PLAN-02 (ยังไม่มีไฟล์)"
+      },
       "confidential": false,
       "retention": {
         "text": "จนกว่าจะแจ้ง ทำลาย",
@@ -5095,6 +5857,11 @@
         ],
         "alternatives": null,
         "group_by": "project"
+      },
+      "numbering": {
+        "kind": "project_id",
+        "pattern": null,
+        "source": "PM-FIN-01 / SD-PLAN-02 (ยังไม่มีไฟล์)"
       },
       "confidential": false,
       "retention": {
@@ -5129,6 +5896,11 @@
         "alternatives": null,
         "group_by": "project"
       },
+      "numbering": {
+        "kind": "project_id",
+        "pattern": null,
+        "source": "PM-FIN-01 / SD-PLAN-02 (ยังไม่มีไฟล์)"
+      },
       "confidential": false,
       "retention": {
         "text": "จนกว่าจะแจ้ง ทำลาย",
@@ -5161,6 +5933,11 @@
         ],
         "alternatives": null,
         "group_by": "project"
+      },
+      "numbering": {
+        "kind": "project_id",
+        "pattern": null,
+        "source": "PM-FIN-01 / SD-PLAN-02 (ยังไม่มีไฟล์)"
       },
       "confidential": false,
       "retention": {
@@ -5195,6 +5972,11 @@
         "alternatives": null,
         "group_by": "project"
       },
+      "numbering": {
+        "kind": "project_id",
+        "pattern": null,
+        "source": "PM-FIN-01 / SD-PLAN-02 (ยังไม่มีไฟล์)"
+      },
       "confidential": false,
       "retention": {
         "text": "จนกว่าจะแจ้ง ทำลาย",
@@ -5227,6 +6009,11 @@
         ],
         "alternatives": null,
         "group_by": "project"
+      },
+      "numbering": {
+        "kind": "project_id",
+        "pattern": null,
+        "source": "PM-FIN-01 / SD-PLAN-02 (ยังไม่มีไฟล์)"
       },
       "confidential": false,
       "retention": {
@@ -5261,6 +6048,11 @@
         "alternatives": null,
         "group_by": "project"
       },
+      "numbering": {
+        "kind": "project_id",
+        "pattern": null,
+        "source": "PM-FIN-01 / SD-PLAN-02 (ยังไม่มีไฟล์)"
+      },
       "confidential": false,
       "retention": {
         "text": "จนกว่าจะแจ้ง ทำลาย",
@@ -5293,6 +6085,11 @@
         ],
         "alternatives": "IRDP 05 ฝึกอบรม > 01 งานขาย-เสนองาน | IRDP 06 วิจัย > 01 งานขาย-เสนองาน",
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -5327,6 +6124,11 @@
         "alternatives": "IRDP 05 ฝึกอบรม > 01 งานขาย-เสนองาน | IRDP 06 วิจัย > 01 งานขาย-เสนองาน",
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "1 ปี",
@@ -5359,6 +6161,11 @@
         ],
         "alternatives": "IRDP 05 ฝึกอบรม > 01 งานขาย-เสนองาน | IRDP 06 วิจัย > 01 งานขาย-เสนองาน",
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -5393,6 +6200,11 @@
         "alternatives": "IRDP 05 ฝึกอบรม > 01 งานขาย-เสนองาน | IRDP 06 วิจัย > 01 งานขาย-เสนองาน",
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "1 ปี",
@@ -5425,6 +6237,11 @@
         ],
         "alternatives": "IRDP 05 ฝึกอบรม > 01 งานขาย-เสนองาน | IRDP 06 วิจัย > 01 งานขาย-เสนองาน",
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -5459,6 +6276,11 @@
         "alternatives": "IRDP 05 ฝึกอบรม > 01 งานขาย-เสนองาน | IRDP 06 วิจัย > 01 งานขาย-เสนองาน",
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "1 ปี",
@@ -5491,6 +6313,11 @@
         ],
         "alternatives": "IRDP 05 ฝึกอบรม > 01 งานขาย-เสนองาน | IRDP 06 วิจัย > 01 งานขาย-เสนองาน",
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -5525,6 +6352,11 @@
         "alternatives": "IRDP 05 ฝึกอบรม > 01 งานขาย-เสนองาน | IRDP 06 วิจัย > 01 งานขาย-เสนองาน",
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "2 ปี",
@@ -5557,6 +6389,11 @@
         ],
         "alternatives": "IRDP 05 ฝึกอบรม > 01 งานขาย-เสนองาน | IRDP 06 วิจัย > 01 งานขาย-เสนองาน",
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -5591,6 +6428,11 @@
         "alternatives": "IRDP 05 ฝึกอบรม > 01 งานขาย-เสนองาน | IRDP 06 วิจัย > 01 งานขาย-เสนองาน",
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "1 ปี",
@@ -5623,6 +6465,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -5657,6 +6504,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -5689,6 +6541,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -5723,6 +6580,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -5755,6 +6617,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -5789,6 +6656,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -5821,6 +6693,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -5855,6 +6732,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "5 ปี",
@@ -5887,6 +6769,11 @@
         ],
         "alternatives": "IRDP 05 ฝึกอบรม > 03 อบรมภายใน-ที่ปรึกษา | IRDP 06 วิจัย > 03 อบรมภายใน-ที่ปรึกษา",
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -5921,6 +6808,11 @@
         "alternatives": "IRDP 05 ฝึกอบรม > 03 อบรมภายใน-ที่ปรึกษา | IRDP 06 วิจัย > 03 อบรมภายใน-ที่ปรึกษา",
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -5953,6 +6845,11 @@
         ],
         "alternatives": "IRDP 05 ฝึกอบรม > 03 อบรมภายใน-ที่ปรึกษา | IRDP 06 วิจัย > 03 อบรมภายใน-ที่ปรึกษา",
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -5987,6 +6884,11 @@
         "alternatives": "IRDP 05 ฝึกอบรม > 03 อบรมภายใน-ที่ปรึกษา | IRDP 06 วิจัย > 03 อบรมภายใน-ที่ปรึกษา",
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -6019,6 +6921,11 @@
         ],
         "alternatives": "IRDP 05 ฝึกอบรม > 03 อบรมภายใน-ที่ปรึกษา | IRDP 06 วิจัย > 03 อบรมภายใน-ที่ปรึกษา",
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -6053,6 +6960,11 @@
         "alternatives": "IRDP 05 ฝึกอบรม > 03 อบรมภายใน-ที่ปรึกษา | IRDP 06 วิจัย > 03 อบรมภายใน-ที่ปรึกษา",
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -6085,6 +6997,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -6119,6 +7036,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -6151,6 +7073,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -6185,6 +7112,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -6217,6 +7149,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -6251,6 +7188,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -6283,6 +7225,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -6317,6 +7264,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -6349,6 +7301,11 @@
         ],
         "alternatives": null,
         "group_by": "project"
+      },
+      "numbering": {
+        "kind": "project_id",
+        "pattern": null,
+        "source": "PM-FIN-01 / SD-PLAN-02 (ยังไม่มีไฟล์)"
       },
       "confidential": false,
       "retention": {
@@ -6384,6 +7341,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -6416,6 +7378,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -6451,6 +7418,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "5 ปี",
@@ -6484,6 +7456,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -6516,6 +7493,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -6551,6 +7533,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "1 ปี",
@@ -6583,6 +7570,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -6617,6 +7609,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 เดือน",
@@ -6649,6 +7646,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -6684,6 +7686,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "ตลอดไป",
@@ -6716,6 +7723,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -6750,6 +7762,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "1 ปี",
@@ -6782,6 +7799,11 @@
         ],
         "alternatives": null,
         "group_by": "project"
+      },
+      "numbering": {
+        "kind": "project_id",
+        "pattern": null,
+        "source": "PM-FIN-01 / SD-PLAN-02 (ยังไม่มีไฟล์)"
       },
       "confidential": false,
       "retention": {
@@ -6816,6 +7838,11 @@
         "alternatives": null,
         "group_by": "project"
       },
+      "numbering": {
+        "kind": "project_id",
+        "pattern": null,
+        "source": "PM-FIN-01 / SD-PLAN-02 (ยังไม่มีไฟล์)"
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -6849,6 +7876,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -6881,6 +7913,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -6916,6 +7953,11 @@
         "alternatives": null,
         "group_by": "continuous"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "ตลอดไป",
@@ -6948,6 +7990,11 @@
         ],
         "alternatives": null,
         "group_by": "audit_round"
+      },
+      "numbering": {
+        "kind": "round",
+        "pattern": "{ปปปป}-{ดด}_ตรวจครั้งที่{n}",
+        "source": "เทมเพลต v1.0 B3"
       },
       "confidential": true,
       "retention": {
@@ -6982,6 +8029,11 @@
         "alternatives": null,
         "group_by": "audit_round"
       },
+      "numbering": {
+        "kind": "round",
+        "pattern": "{ปปปป}-{ดด}_ตรวจครั้งที่{n}",
+        "source": "เทมเพลต v1.0 B3"
+      },
       "confidential": true,
       "retention": {
         "text": "3 ปี",
@@ -7014,6 +8066,11 @@
         ],
         "alternatives": null,
         "group_by": "audit_round"
+      },
+      "numbering": {
+        "kind": "round",
+        "pattern": "{ปปปป}-{ดด}_ตรวจครั้งที่{n}",
+        "source": "เทมเพลต v1.0 B3"
       },
       "confidential": true,
       "retention": {
@@ -7048,6 +8105,11 @@
         "alternatives": null,
         "group_by": "audit_round"
       },
+      "numbering": {
+        "kind": "round",
+        "pattern": "{ปปปป}-{ดด}_ตรวจครั้งที่{n}",
+        "source": "เทมเพลต v1.0 B3"
+      },
       "confidential": true,
       "retention": {
         "text": "3 ปี",
@@ -7080,6 +8142,11 @@
         ],
         "alternatives": null,
         "group_by": "audit_round"
+      },
+      "numbering": {
+        "kind": "round",
+        "pattern": "{ปปปป}-{ดด}_ตรวจครั้งที่{n}",
+        "source": "เทมเพลต v1.0 B3"
       },
       "confidential": true,
       "retention": {
@@ -7115,6 +8182,11 @@
         "alternatives": null,
         "group_by": "continuous"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "ตลอดไป",
@@ -7147,6 +8219,11 @@
         ],
         "alternatives": null,
         "group_by": "audit_round"
+      },
+      "numbering": {
+        "kind": "round",
+        "pattern": "{ปปปป}-{ดด}_ตรวจครั้งที่{n}",
+        "source": "เทมเพลต v1.0 B3"
       },
       "confidential": true,
       "retention": {
@@ -7181,6 +8258,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "3 ปี",
@@ -7213,6 +8295,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {
@@ -7247,6 +8334,11 @@
         "alternatives": null,
         "group_by": "review_round"
       },
+      "numbering": {
+        "kind": "round",
+        "pattern": "{ปปปป}-{ดด}_ประชุมทบทวนครั้งที่{n}",
+        "source": "เทมเพลต v1.0 B3"
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -7279,6 +8371,11 @@
         ],
         "alternatives": null,
         "group_by": "review_round"
+      },
+      "numbering": {
+        "kind": "round",
+        "pattern": "{ปปปป}-{ดด}_ประชุมทบทวนครั้งที่{n}",
+        "source": "เทมเพลต v1.0 B3"
       },
       "confidential": false,
       "retention": {
@@ -7313,6 +8410,11 @@
         "alternatives": null,
         "group_by": "review_round"
       },
+      "numbering": {
+        "kind": "round",
+        "pattern": "{ปปปป}-{ดด}_ประชุมทบทวนครั้งที่{n}",
+        "source": "เทมเพลต v1.0 B3"
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -7345,6 +8447,11 @@
         ],
         "alternatives": null,
         "group_by": "review_round"
+      },
+      "numbering": {
+        "kind": "round",
+        "pattern": "{ปปปป}-{ดด}_ประชุมทบทวนครั้งที่{n}",
+        "source": "เทมเพลต v1.0 B3"
       },
       "confidential": false,
       "retention": {
@@ -7379,6 +8486,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": false,
       "retention": {
         "text": "3 ปี",
@@ -7411,6 +8523,13 @@
         ],
         "alternatives": null,
         "group_by": "car"
+      },
+      "numbering": {
+        "kind": "auto",
+        "pattern": "CAR-{ปปปป}-{ลลล}",
+        "counter": "CAR",
+        "reset": "year_be",
+        "source": "PM-QMS-09 ข้อ 4.3"
       },
       "confidential": true,
       "retention": {
@@ -7447,6 +8566,11 @@
         "alternatives": null,
         "group_by": "continuous"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "ตลอดไป",
@@ -7479,6 +8603,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": true,
       "retention": {
@@ -7514,6 +8643,11 @@
         "alternatives": null,
         "group_by": "year"
       },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
+      },
       "confidential": true,
       "retention": {
         "text": "3 ปี",
@@ -7546,6 +8680,11 @@
         ],
         "alternatives": null,
         "group_by": "year"
+      },
+      "numbering": {
+        "kind": "free",
+        "pattern": null,
+        "source": null
       },
       "confidential": false,
       "retention": {

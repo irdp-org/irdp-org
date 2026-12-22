@@ -53,6 +53,28 @@ const GROUP_BY = { "FM-QMS-09-01": "car", "FM-QMS-07-02": "audit_round", "FM-QMS
   "FM-QMS-07-05": "audit_round", "FM-QMS-07-06": "audit_round", "FM-QMS-07-08": "audit_round", "FM-QMS-08-02": "review_round",
   "FM-QMS-08-03": "review_round", "FM-QMS-08-04": "review_round", "FM-QMS-08-05": "review_round" };
 
+// How a record gets its number (ref_no). Sources: PM-QMS-09 ข้อ 4.3 (CAR-ปปปป-ลลล), PM-DCC-01 ข้อ 1.1
+// (outgoing letters follow the announcement on letter numbers — issued in the web's ออกเลขเอกสาร),
+// PM-FIN-01 (Project ID from FM-FIN-01-19 per SD-PLAN-02), folder template v1.0 rule B3 (audit / review rounds).
+//   auto       → the system issues the next number per Buddhist year when the record is filed
+//   round      → the system opens the next round folder of the year (ครั้งที่ n)
+//   project_id → the person picks/enters the Project ID (format per SD-PLAN-02 — file not available yet)
+//   system     → numbered inside its own module
+//   free       → optional reference typed by the person (PO, PR, เลขที่สัญญา …)
+const NUMBERING = {
+  "FM-QMS-09-01": { kind: "auto", pattern: "CAR-{ปปปป}-{ลลล}", counter: "CAR", reset: "year_be", source: "PM-QMS-09 ข้อ 4.3" },
+  "FM-DCC-01-02": { kind: "system", pattern: "DAR-{ปปปป}-{ลลลล}", source: "ระบบ DAR" },
+  "FM-DCC-01-01": { kind: "system", pattern: "ตามประกาศ เรื่อง การกำหนดเลขที่หนังสือออกและการใช้อักษรย่อ (เมนูออกเลขเอกสาร)", source: "PM-DCC-01 ข้อ 1.1" },
+};
+function numbering(code, groupBy) {
+  if (code && NUMBERING[code]) return NUMBERING[code];
+  if (groupBy === "audit_round") return { kind: "round", pattern: "{ปปปป}-{ดด}_ตรวจครั้งที่{n}", source: "เทมเพลต v1.0 B3" };
+  if (groupBy === "review_round") return { kind: "round", pattern: "{ปปปป}-{ดด}_ประชุมทบทวนครั้งที่{n}", source: "เทมเพลต v1.0 B3" };
+  if (groupBy === "car") return NUMBERING["FM-QMS-09-01"];
+  if (groupBy === "project") return { kind: "project_id", pattern: null, source: "PM-FIN-01 / SD-PLAN-02 (ยังไม่มีไฟล์)" };
+  return { kind: "free", pattern: null, source: null };
+}
+
 const clean = (s) => (s ?? "").replace(/\s+/g, " ").trim();
 const normCode = (s) => {
   const t = clean(s).replace(/^\((.*)\)$/, "$1");
@@ -98,6 +120,7 @@ const rules = rows.map((r) => {
   seenKeys.set(key, n);
   if (!code || n > 1) key = `${code ?? r.pm}#${String(n).padStart(2, "0")}`;
   const st = storage(r.where);
+  const groupBy = code && CONTINUOUS.has(code) ? "continuous" : code && GROUP_BY[code] ? GROUP_BY[code] : /โครงการ/.test(r.where) ? "project" : "year";
   return {
     key,
     form_code: code,
@@ -108,7 +131,8 @@ const rules = rows.map((r) => {
     method,
     system_module: code ? SYSTEM[code] ?? null : null,
     system_module_planned: code ? SYSTEM_LATER[code] ?? null : null,
-    storage: { ...st, group_by: code && CONTINUOUS.has(code) ? "continuous" : code && GROUP_BY[code] ? GROUP_BY[code] : /โครงการ/.test(r.where) ? "project" : "year" },
+    storage: { ...st, group_by: groupBy },
+    numbering: numbering(code, groupBy),
     confidential: /\(จำกัด\)/.test(st.drive),
     retention: retention(r.keep),
     destruction: { method: clean(r.destroy), approver: clean(r.approver) },
@@ -128,6 +152,7 @@ const out = {
     by_method: Object.fromEntries(["upload", "register", "system"].map((m) => [m, rules.filter((r) => r.method === m).length])),
     confidential: rules.filter((r) => r.confidential).length,
     retention_from: Object.fromEntries(["doc_date", "event", "forever", "manual"].map((f) => [f, rules.filter((r) => r.retention.from === f).length])),
+    numbering: Object.fromEntries(["auto", "round", "project_id", "system", "free"].map((k) => [k, rules.filter((r) => r.numbering.kind === k).length])),
   },
   rules,
 };

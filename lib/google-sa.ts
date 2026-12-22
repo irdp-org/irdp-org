@@ -43,6 +43,12 @@ function driveAuth(): DriveAuth {
         // Keys pasted into env editors often carry literal "\n" instead of newlines.
         key: key.private_key.replace(/\\n/g, "\n"),
         scopes: GOOGLE_SCOPES,
+        // Domain-wide delegation: act AS this Workspace user (irdp.system@irdp.org), so Drive sees an
+        // internal member — works even where a drive blocks outside accounts, and there is no refresh
+        // token to expire. Needs the admin to authorise this service account's client id for the
+        // scopes above (admin.google.com > Security > API controls > Domain-wide delegation).
+        // Unset = the service account acts as itself (it must then be a member of each drive).
+        subject: process.env.DRIVE_IMPERSONATE || undefined,
       });
     }
     return cachedServiceAccount;
