@@ -192,11 +192,21 @@ export async function downloadFromDrive(fileId: string): Promise<Buffer> {
   return Buffer.from(res.data as ArrayBuffer);
 }
 
+/**
+ * Moves a file to the Drive trash (best-effort, never throws). Trash rather than delete because
+ * the app's account is a "Content manager" of the Shared Drives — that role may trash but not
+ * permanently delete (files.delete → 403, tested 2026-12-22), which used to fail silently and
+ * leave the file behind. Trash empties itself after 30 days and can be undone meanwhile.
+ */
+async function trashFile(fileId: string): Promise<void> {
+  await driveClient().files.update({ fileId, requestBody: { trashed: true }, supportsAllDrives: true });
+}
+
 export async function deleteFromDrive(fileId: string): Promise<void> {
   try {
-    await driveClient().files.delete({ fileId, supportsAllDrives: true });
-  } catch {
-    // best-effort
+    await trashFile(fileId);
+  } catch (err) {
+    console.warn(`[google-drive] could not trash ${fileId}`, err instanceof Error ? err.message : err);
   }
 }
 
@@ -237,7 +247,7 @@ export async function upsertStaffShortcut(
     const deptFolder = await getOrCreateSubfolder(deptName, staffRoot);
 
     for (const f of await findDeptShortcuts(deptFolder, docCode)) {
-      await drive.files.delete({ fileId: f.id!, supportsAllDrives: true }).catch(() => {});
+      await trashFile(f.id!).catch(() => {});
     }
 
     await drive.files.create({
@@ -260,11 +270,10 @@ export async function upsertStaffShortcut(
  * upsertStaffShortcut. */
 export async function removeStaffShortcut(deptName: string, docCode: string): Promise<void> {
   try {
-    const drive = driveClient();
     const staffRoot = await getOrCreateSubfolder(STAFF_ROOT);
     const deptFolder = await getOrCreateSubfolder(deptName, staffRoot);
     for (const f of await findDeptShortcuts(deptFolder, docCode)) {
-      await drive.files.delete({ fileId: f.id!, supportsAllDrives: true }).catch(() => {});
+      await trashFile(f.id!).catch(() => {});
     }
   } catch (err) {
     console.error("[google-drive] removeStaffShortcut failed", err);

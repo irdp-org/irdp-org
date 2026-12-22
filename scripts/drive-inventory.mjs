@@ -4,6 +4,10 @@
 // Usage (from the repo root):
 //   node scripts/drive-inventory.mjs                    -> uses .env.local
 //   node scripts/drive-inventory.mjs path/to/other.env  -> e.g. a copy of the PRODUCTION env (irdpofficer token)
+//   node scripts/drive-inventory.mjs --as irdp.system@irdp.org
+//                                                       -> asks AS the system account (service account + domain-wide
+//                                                          delegation): "not-visible" in section 5 =
+//                                                          a file the app would lose after DRIVE_AUTH=service_account
 //
 // Reports
 //   1. the main folder (GOOGLE_DRIVE_FOLDER_ID): files / bytes / owners / mime types, walked recursively
@@ -18,11 +22,14 @@ import { createRequire } from "node:module";
 const require = createRequire(process.cwd() + "/package.json");
 const { google } = require("googleapis");
 
-const envFile = process.argv[2] ?? ".env.local";
+// --as user@irdp.org → ask as that Workspace user through the service account's domain-wide delegation
+// (what production runs with DRIVE_AUTH=service_account + DRIVE_IMPERSONATE). Without it: the OAuth token.
+const asIdx = process.argv.indexOf("--as");
+const actAs = asIdx > 0 ? process.argv[asIdx + 1] : null;
+const envFile = process.argv.slice(2).find((a, i, all) => !a.startsWith("--") && all[i - 1] !== "--as") ?? ".env.local";
+const envLines = fs.readFileSync(envFile, "utf8").split(/\r?\n/);
 const env = Object.fromEntries(
-  fs
-    .readFileSync(envFile, "utf8")
-    .split(/\r?\n/)
+  envLines
     .filter((l) => /^[A-Z0-9_]+=/.test(l))
     .map((l) => {
       const i = l.indexOf("=");
@@ -30,8 +37,36 @@ const env = Object.fromEntries(
     })
 );
 
-const auth = new google.auth.OAuth2(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET);
-auth.setCredentials({ refresh_token: env.GOOGLE_DRIVE_REFRESH_TOKEN });
+function serviceAccountKey() {
+  // The JSON may sit on one line (Vercel) or span several lines (local .env) — read until it parses.
+  const at = envLines.findIndex((l) => l.startsWith("GOOGLE_SERVICE_ACCOUNT_JSON="));
+  if (at < 0) throw new Error(`--as needs GOOGLE_SERVICE_ACCOUNT_JSON in ${envFile}`);
+  let buf = envLines[at].slice("GOOGLE_SERVICE_ACCOUNT_JSON=".length);
+  for (let i = at + 1; i <= envLines.length; i++) {
+    try {
+      return JSON.parse(buf.trim().replace(/^'(.*)'$/s, "$1"));
+    } catch {
+      buf += "\n" + (envLines[i] ?? "");
+    }
+  }
+  throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON is not valid JSON");
+}
+
+let auth;
+if (actAs) {
+  const key = serviceAccountKey();
+  auth = new google.auth.JWT({
+    email: key.client_email,
+    key: key.private_key.replace(/\\n/g, "\n"),
+    // The scope the admin authorised for delegation (drive.readonly is not on that list → unauthorized_client).
+    // This script still only reads.
+    scopes: ["https://www.googleapis.com/auth/drive"],
+    subject: actAs,
+  });
+} else {
+  auth = new google.auth.OAuth2(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET);
+  auth.setCredentials({ refresh_token: env.GOOGLE_DRIVE_REFRESH_TOKEN });
+}
 const drive = google.drive({ version: "v3", auth });
 const ALL = { supportsAllDrives: true, includeItemsFromAllDrives: true };
 const FOLDER = "application/vnd.google-apps.folder";
@@ -106,17 +141,19 @@ try {
 
 // 2. restricted root
 try {
-  let restrictedId = env.GOOGLE_RESTRICTED_FOLDER_ID;
-  if (!restrictedId) {
+  if (env.GOOGLE_RESTRICTED_FOLDER_ID) {
+    printWalk(`restricted root GOOGLE_RESTRICTED_FOLDER_ID`, await walk(env.GOOGLE_RESTRICTED_FOLDER_ID));
+  } else {
+    // Token owner: the folder in their own My Drive. --as: every copy shared with that user
+    // (arnon@irdp.org's local one and irdpofficer@gmail.com's production one have the same name).
     const r = await drive.files.list({
-      q: `name='IRDP_QMS_เอกสารจำกัดสิทธิ์' and mimeType='${FOLDER}' and 'root' in parents and trashed=false`,
-      fields: "files(id,name)",
+      q: `name='IRDP_QMS_เอกสารจำกัดสิทธิ์' and mimeType='${FOLDER}'${actAs ? "" : " and 'root' in parents"} and trashed=false`,
+      fields: "files(id,owners(emailAddress))",
       ...ALL,
     });
-    restrictedId = r.data.files?.[0]?.id;
+    for (const f of r.data.files ?? []) printWalk(`restricted root ${f.id} (owner ${f.owners?.[0]?.emailAddress ?? "-"})`, await walk(f.id));
+    if (!r.data.files?.length) console.log(`\n== restricted root: not visible to ${me} (it lives in the production token's My Drive)`);
   }
-  if (!restrictedId) console.log(`\n== restricted root: not found in ${me}'s My Drive (it lives in the production token's My Drive)`);
-  else printWalk(`restricted root (${me})`, await walk(restrictedId));
 } catch (e) {
   console.log("\nRestricted root: cannot read —", e.message);
 }
@@ -212,12 +249,14 @@ async function ownerOf(id) {
       const f = await drive.files.get({ fileId: id, fields: "owners(emailAddress),driveId", supportsAllDrives: true });
       const email = f.data.owners?.[0]?.emailAddress;
       ownerCache.set(id, f.data.driveId ? "shared-drive" : email?.endsWith(`@${ORG_DOMAIN}`) ? "internal" : `external`);
-    } catch {
+    } catch (e) {
       ownerCache.set(id, "not-visible");
+      notVisible.push({ id, code: e.code ?? e.message });
     }
   }
   return ownerCache.get(id);
 }
+const notVisible = [];
 console.log(`\n== Owner of the files the database points at (internal = @${ORG_DOMAIN}, movable; external = must be copied)`);
 for (const [table, col, kind] of REFS) {
   const list = await rows(table, col);
@@ -231,8 +270,10 @@ for (const [table, col, kind] of REFS) {
   }
   if (!ids.size) continue;
   const tally = {};
+  const before = notVisible.length;
   for (const id of ids) { const o = await ownerOf(id); tally[o] = (tally[o] ?? 0) + 1; }
   console.log(`   ${table}.${col}: ${ids.size} files —`, Object.entries(tally).map(([k, v]) => `${k}=${v}`).join(", "));
+  for (const n of notVisible.slice(before, before + 5)) console.log(`      not visible: ${n.id} (${n.code})`);
 }
 
 console.log("\nDone (read-only).");
