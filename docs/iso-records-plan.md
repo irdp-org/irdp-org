@@ -80,8 +80,9 @@ Drive เป็นที่เก็บจริง เว็บเป็นห�
 
 ## 5. บัญชีที่ระบบใช้เขียน Drive — ตัดสินแล้ว และทดสอบผ่าน (22 ธ.ค. 2569)
 ระบบต้องเขียนลงทั้ง 12 ไดรฟ์ ISO และไดรฟ์ระบบ แต่เทมเพลตตั้ง **"ปิดการแชร์ให้คนนอกองค์กร ทุกไดรฟ์"** → irdpofficer@gmail.com และ service account อยู่นอกโดเมน จึงไม่ใช้เป็นสมาชิกไดรฟ์
-- **ใช้:** service account ทำงาน **ในนาม** `irdp.system@irdp.org` ผ่าน domain-wide delegation (`DRIVE_AUTH=service_account` + `DRIVE_IMPERSONATE=irdp.system@irdp.org`) — Drive เห็นเป็นคนในองค์กร และไม่มี refresh token ให้หมดอายุ
-- แอดมินอนุญาต client id `113306002762138521539` สำหรับ scope drive / documents / spreadsheets แล้ว (ขอ scope อื่น เช่น drive.readonly → `unauthorized_client`)
+- **ใช้ (เปลี่ยน 22 ธ.ค. 2569 หลังเหตุ Drive แจ้งเตือนไฟล์ ransomware เก่า):** service account ทำงาน**ในนามตัวเอง** เป็นสมาชิกโดยตรงเฉพาะที่ระบบต้องใช้ — ผู้จัดการเนื้อหาของ "IRDP ระบบเว็บ" + "IRDP ระบบเว็บ (จำกัดสิทธิ์)" และผู้แก้ไขของ `IRDP_APP` + `IRDP_QMS_เอกสารจำกัดสิทธิ์` (`DRIVE_AUTH=service_account`, **ไม่ตั้ง** `DRIVE_IMPERSONATE`) — ทดสอบ 10/10 และไฟล์ที่ฐานข้อมูลอ้างถึงหาย 0 ไฟล์ (`node scripts/drive-inventory.mjs --as service-account`)
+- **ไม่ใช้ domain-wide delegation แล้ว:** delegation ทำให้ใครที่ได้กุญแจนี้ไปทำงานในนามบัญชีใดก็ได้ใน irdp.org (Drive/Docs/Sheets ของทุกคน) → ให้แอดมินลบ client id `113306002762138521539` ออกจาก Security > API controls > Domain-wide delegation
+- ไดรฟ์ ISO 12 ไดรฟ์ที่ "ปิดการแชร์ให้คนนอก": ตัดสินตอนสร้างไดรฟ์ — เปิดให้เพิ่ม service account เป็นสมาชิกได้เฉพาะไดรฟ์ (แนะนำ) หรือกลับไปใช้ delegation เฉพาะกรณีจำเป็น
 - irdp.system เป็นผู้แก้ไขของ `IRDP_APP` (ของ arnon) และ `IRDP_QMS_เอกสารจำกัดสิทธิ์` (1jg3aIw…, ของ arnon — irdpofficer ไม่มีโฟลเดอร์ชื่อนี้ที่แชร์มา) → **ไฟล์ทุกไฟล์ที่ฐานข้อมูลอ้างถึงเปิดได้ครบ 0 ไฟล์หาย** (`node scripts/drive-inventory.mjs --as irdp.system@irdp.org`)
 - ทดสอบโค้ดจริงของ branch ในโฟลเดอร์ทดสอบ (ย้ายลงถังขยะแล้ว) ผ่าน 10/10: สร้างโฟลเดอร์ซ้อน · อัปโหลด (ลิงก์ anyone ได้) · ดาวน์โหลด · รูปเปิดได้โดยไม่ล็อกอิน (thumbnail) · ไฟล์จำกัดสิทธิ์ไม่มีลิงก์ · สร้างเอกสารจากแม่แบบของ irdpofficer · ประทับลายเซ็น · shortcut ไม่ซ้ำ · ลบไฟล์
 - **พบและแก้แล้ว:** "ผู้จัดการเนื้อหา" ลบถาวรไม่ได้ (files.delete → 403 แบบเงียบ ไฟล์ค้าง + shortcut ซ้ำ) → `deleteFromDrive` / shortcut เปลี่ยนเป็น **ย้ายลงถังขยะ** (กู้ได้ 30 วัน)

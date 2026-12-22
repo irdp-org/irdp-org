@@ -8,6 +8,10 @@
 //                                                       -> asks AS the system account (service account + domain-wide
 //                                                          delegation): "not-visible" in section 5 =
 //                                                          a file the app would lose after DRIVE_AUTH=service_account
+//   node scripts/drive-inventory.mjs --as service-account
+//                                                       -> asks as the service account ITSELF (no delegation; what
+//                                                          production runs with DRIVE_AUTH=service_account and no
+//                                                          DRIVE_IMPERSONATE — the account must be a drive member)
 //
 // Reports
 //   1. the main folder (GOOGLE_DRIVE_FOLDER_ID): files / bytes / owners / mime types, walked recursively
@@ -61,7 +65,8 @@ if (actAs) {
     // The scope the admin authorised for delegation (drive.readonly is not on that list → unauthorized_client).
     // This script still only reads.
     scopes: ["https://www.googleapis.com/auth/drive"],
-    subject: actAs,
+    // "--as service-account" → the service account itself (direct membership, no delegation)
+    subject: actAs === "service-account" ? undefined : actAs,
   });
 } else {
   auth = new google.auth.OAuth2(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET);

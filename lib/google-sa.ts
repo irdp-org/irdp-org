@@ -43,11 +43,11 @@ function driveAuth(): DriveAuth {
         // Keys pasted into env editors often carry literal "\n" instead of newlines.
         key: key.private_key.replace(/\\n/g, "\n"),
         scopes: GOOGLE_SCOPES,
-        // Domain-wide delegation: act AS this Workspace user (irdp.system@irdp.org), so Drive sees an
-        // internal member — works even where a drive blocks outside accounts, and there is no refresh
-        // token to expire. Needs the admin to authorise this service account's client id for the
-        // scopes above (admin.google.com > Security > API controls > Domain-wide delegation).
-        // Unset = the service account acts as itself (it must then be a member of each drive).
+        // Production leaves DRIVE_IMPERSONATE UNSET (decided 2026-12-22): the service account acts as
+        // itself and is a direct member of exactly what the app needs (Content manager of the 2 web
+        // Shared Drives, editor of IRDP_APP and IRDP_QMS_เอกสารจำกัดสิทธิ์). Domain-wide delegation was
+        // revoked because it lets whoever holds this key act as ANY irdp.org user.
+        // Set it only if delegation is deliberately re-authorised for a drive that blocks outside accounts.
         subject: process.env.DRIVE_IMPERSONATE || undefined,
       });
     }
