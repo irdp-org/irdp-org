@@ -6,6 +6,7 @@ import { FIELD_TYPE_LABELS_TH } from "@/lib/ot";
 import { LEAVE_LABELS_TH, leaveDayShares, formatLeaveAmount } from "@/lib/leave";
 import { WorkDiaryClient, type DiaryDay, type DiaryEntry } from "@/components/worklog/WorkDiaryClient";
 import { bkkDateKey, bkkTimeHHMM, formatThaiDate } from "@/lib/format-th";
+import { listAttachments } from "@/lib/attachments";
 
 function monthBounds(month: string) {
   const [y, m] = month.split("-").map(Number);
@@ -194,6 +195,9 @@ export default async function WorkLogPage({
   ]);
   const eventById = new Map((activityEvents ?? []).map((e) => [e.id, e]));
 
+  // Files attached to these diary entries (rows above were read with the viewer's own session).
+  const filesByLog = await listAttachments(["worklog"], (workLogs ?? []).map((w) => w.id));
+
   const projectIds = [...new Set((workLogs ?? []).map((w) => w.project_id).filter(Boolean))] as string[];
   const { data: projectRows } = projectIds.length
     ? await supabase.from("projects").select("id, name").in("id", projectIds)
@@ -259,6 +263,7 @@ export default async function WorkLogPage({
       detail: w.tasks,
       projectName: w.project_id ? projectNameById.get(w.project_id) ?? null : null,
       attachmentUrl: w.attachment_url,
+      attachments: filesByLog.get(w.id) ?? [],
       status: null,
       editable: viewingSelf,
     });

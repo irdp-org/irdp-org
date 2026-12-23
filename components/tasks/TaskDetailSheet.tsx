@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { BookPlus, ExternalLink, FolderOpen, Paperclip, Pencil, Send } from "lucide-react";
+import { BookPlus, ExternalLink, Paperclip, Pencil, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -13,12 +13,14 @@ import {
   getTaskDetail,
   setTaskStatus,
   addTaskComment,
-  attachTaskFiles,
   deleteTask,
   takeItRequest,
   saveItResult,
 } from "@/app/(app)/tasks/actions";
-import { prepareFiles } from "./TaskFormSheet";
+import { removeFile } from "@/app/(app)/files/actions";
+import { FileUploader } from "@/components/files/FileUploader";
+import { AttachmentList } from "@/components/files/AttachmentList";
+import type { AttachmentDto } from "@/lib/attachments-shared";
 import { fmtDue, type TasksMe } from "./TasksClient";
 import type { TaskStatusT } from "@/lib/database.types";
 
@@ -45,8 +47,8 @@ export function TaskDetailSheet({
   onEdit: () => void;
 }) {
   const router = useRouter();
-  const fileRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<TaskFile[] | null>(null);
+  const [attachments, setAttachments] = useState<AttachmentDto[]>([]);
   const [updates, setUpdates] = useState<TaskUpdate[]>([]);
   const [comment, setComment] = useState("");
   const [result, setResult] = useState(task.result_note ?? "");
@@ -66,6 +68,7 @@ export function TaskDetailSheet({
     getTaskDetail(task.id).then((res) => {
       if (cancelled || "error" in res) return;
       setFiles(res.files);
+      setAttachments(res.attachments);
       setUpdates(res.updates);
     });
     return () => {
@@ -87,18 +90,13 @@ export function TaskDetailSheet({
     });
   }
 
-  async function handleAttach() {
-    const prepared = await prepareFiles(fileRef.current?.files ?? null);
-    if (prepared.error) {
-      setError(prepared.error);
+  async function handleRemove(id: string) {
+    const res = await removeFile(id);
+    if (res.error) {
+      setError(res.error);
       return;
     }
-    if (prepared.files.length === 0) return;
-    const fd = new FormData();
-    prepared.files.forEach((f) => fd.append("files", f));
-    run(() => attachTaskFiles(task.id, fd), () => {
-      if (fileRef.current) fileRef.current.value = "";
-    });
+    setReloadKey((k) => k + 1);
   }
 
   const pr = priorityOf(task.priority);
@@ -182,30 +180,24 @@ export function TaskDetailSheet({
 
           {/* Files */}
           <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <p className="flex items-center gap-1 text-sm font-medium"><Paperclip className="h-4 w-4" /> ไฟล์แนบ</p>
-              {task.drive_folder_id && (
-                <a href={`https://drive.google.com/drive/folders/${task.drive_folder_id}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-primary">
-                  <FolderOpen className="h-3.5 w-3.5" /> เปิดโฟลเดอร์ Drive
-                </a>
-              )}
-            </div>
+            <p className="flex items-center gap-1 text-sm font-medium"><Paperclip className="h-4 w-4" /> ไฟล์แนบ</p>
             {files === null ? (
               <p className="text-xs text-muted-foreground">กำลังโหลด…</p>
-            ) : files.length === 0 ? (
+            ) : files.length === 0 && attachments.length === 0 ? (
               <p className="text-xs text-muted-foreground">ยังไม่มีไฟล์</p>
             ) : (
-              files.map((f) => (
-                <a key={f.id} href={f.web_view_link} target="_blank" rel="noopener noreferrer" className="flex items-center justify-between rounded-lg bg-surface px-3 py-2 text-sm hover:bg-primary/5">
-                  <span className="truncate">{f.name}</span>
-                  <span className="ml-2 flex shrink-0 items-center gap-1 text-xs text-muted-foreground">{f.uploader_name} <ExternalLink className="h-3.5 w-3.5" /></span>
-                </a>
-              ))
+              <>
+                <AttachmentList items={attachments} onRemove={involved || isAdmin ? handleRemove : undefined} />
+                {/* Files attached before the attachments register (0078) — plain Drive links. */}
+                {files.map((f) => (
+                  <a key={f.id} href={f.web_view_link} target="_blank" rel="noopener noreferrer" className="flex items-center justify-between rounded-lg bg-surface px-3 py-2 text-sm hover:bg-primary/5">
+                    <span className="truncate">{f.name}</span>
+                    <span className="ml-2 flex shrink-0 items-center gap-1 text-xs text-muted-foreground">{f.uploader_name} <ExternalLink className="h-3.5 w-3.5" /></span>
+                  </a>
+                ))}
+              </>
             )}
-            <div className="flex items-center gap-2">
-              <input ref={fileRef} type="file" multiple className="min-w-0 flex-1 text-xs" />
-              <Button size="sm" variant="outline" disabled={isPending} onClick={handleAttach}>แนบ</Button>
-            </div>
+            <FileUploader module={isIt ? "it_request" : "task"} recordId={task.id} label="แนบไฟล์เพิ่ม" onUploaded={() => setReloadKey((k) => k + 1)} />
           </div>
 
           {/* Timeline */}

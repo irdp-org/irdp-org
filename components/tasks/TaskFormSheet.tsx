@@ -7,26 +7,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { compressImage } from "@/lib/image-compress";
+import { FileUploader } from "@/components/files/FileUploader";
 import { IT_CATEGORIES, TASK_PRIORITY, type TaskRow } from "@/lib/tasks";
 import { createTask, updateTask, createItRequest } from "@/app/(app)/tasks/actions";
 import type { EmployeeOpt, TasksMe } from "./TasksClient";
 
-const MAX_TOTAL = 4 * 1024 * 1024; // Vercel request-body cap (~4.5MB)
-
 const selectCls = "h-9 rounded-md border border-input bg-background px-2 text-sm";
-
-/** Images are shrunk on the phone before upload; everything is then checked
- * against the request-size cap so a big attachment fails with a clear message
- * instead of a blank platform error. */
-export async function prepareFiles(input: FileList | null): Promise<{ files: File[]; error?: string }> {
-  const files = await Promise.all([...(input ?? [])].map((f) => compressImage(f)));
-  const total = files.reduce((n, f) => n + f.size, 0);
-  if (total > MAX_TOTAL) {
-    return { files: [], error: `ไฟล์รวมใหญ่เกินไป (${(total / 1024 / 1024).toFixed(1)}MB) แนบได้ไม่เกิน 4MB ต่อครั้ง — แนบทีละไฟล์ หรือใส่ลิงก์ Google Drive ในรายละเอียดแทน` };
-  }
-  return { files };
-}
 
 export function TaskFormSheet({
   open,
@@ -47,25 +33,17 @@ export function TaskFormSheet({
 }) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [isPending, startTransition] = useTransition();
   const isIt = mode === "it_request";
 
-  async function submit(e: React.FormEvent) {
+  function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!formRef.current) return;
+    if (!formRef.current || uploading) return;
     setError(null);
+    // Files were already uploaded while the form was open; their ids ride along as attachmentIds.
     const fd = new FormData(formRef.current);
-    fd.delete("files");
-    if (!existing) {
-      const prepared = await prepareFiles(fileRef.current?.files ?? null);
-      if (prepared.error) {
-        setError(prepared.error);
-        return;
-      }
-      prepared.files.forEach((f) => fd.append("files", f));
-    }
     startTransition(async () => {
       const res = existing ? await updateTask(existing.id, fd) : isIt ? await createItRequest(fd) : await createTask(fd);
       if (res.error) {
@@ -146,14 +124,16 @@ export function TaskFormSheet({
 
           {!existing && (
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="tk-files">{isIt ? "รูปถ่ายอาการ / หน้าจอ (ถ้ามี)" : "ไฟล์แนบ (เก็บใน Google Drive)"}</Label>
-              <input ref={fileRef} id="tk-files" name="files" type="file" multiple accept={isIt ? "image/*" : undefined} className="text-sm" />
+              <Label>{isIt ? "รูปถ่ายอาการ / หน้าจอ / ไฟล์ (ถ้ามี)" : "ไฟล์แนบ"}</Label>
+              <FileUploader module={isIt ? "it_request" : "task"} onBusyChange={setUploading} />
             </div>
           )}
 
           {error && <p className="text-sm text-danger">{error}</p>}
           <div className="flex gap-2">
-            <Button type="submit" disabled={isPending}>{isPending ? "กำลังบันทึก..." : existing ? "บันทึก" : isIt ? "ส่งเรื่อง" : "สร้างงาน"}</Button>
+            <Button type="submit" disabled={isPending || uploading}>
+              {isPending ? "กำลังบันทึก..." : uploading ? "รออัปโหลดไฟล์ให้เสร็จ..." : existing ? "บันทึก" : isIt ? "ส่งเรื่อง" : "สร้างงาน"}
+            </Button>
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>ยกเลิก</Button>
           </div>
         </form>

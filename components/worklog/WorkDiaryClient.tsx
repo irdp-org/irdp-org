@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { formatThaiDate, bkkDateKey } from "@/lib/format-th";
 import { TimeInput } from "@/components/ui/time-input";
@@ -29,6 +29,10 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { createWorkLog, updateWorkLog, deleteWorkLog, acknowledgeDay } from "@/app/(app)/worklog/actions";
+import { removeFile } from "@/app/(app)/files/actions";
+import { FileUploader } from "@/components/files/FileUploader";
+import { AttachmentList } from "@/components/files/AttachmentList";
+import type { AttachmentDto } from "@/lib/attachments-shared";
 import { LEAVE_STATUS_LABELS_TH } from "@/lib/leave";
 import type { RequestStatusT } from "@/lib/database.types";
 
@@ -55,9 +59,22 @@ export type DiaryEntry = {
   endAuto?: boolean;
   detail: string | null;
   projectName: string | null;
+  /** The single file of entries saved before 0078 (kept as a plain link). */
   attachmentUrl: string | null;
+  /** Files attached through the attachments register (any number, any type). */
+  attachments?: AttachmentDto[];
   status: string | null;
   editable: boolean;
+};
+
+type EditingEntry = {
+  id: string;
+  work_date: string;
+  start_time: string | null;
+  end_time: string | null;
+  tasks: string | null;
+  projectName: string | null;
+  attachments: AttachmentDto[];
 };
 
 export type DiaryDay = {
@@ -94,13 +111,24 @@ function WorkLogForm({
   existing,
   onDone,
 }: {
-  existing: { id: string; work_date: string; start_time: string | null; end_time: string | null; tasks: string | null; projectName: string | null } | null;
+  existing: EditingEntry | null;
   onDone: () => void;
 }) {
   const router = useRouter();
-  const fileRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [files, setFiles] = useState<AttachmentDto[]>(existing?.attachments ?? []);
   const [isPending, startTransition] = useTransition();
+
+  async function removeExisting(id: string) {
+    const res = await removeFile(id);
+    if (res.error) {
+      setError(res.error);
+      return;
+    }
+    setFiles((list) => list.filter((f) => f.id !== id));
+    router.refresh();
+  }
 
   return (
     <form
@@ -110,9 +138,10 @@ function WorkLogForm({
         startTransition(async () => {
           const res = existing ? await updateWorkLog(existing.id, formData) : await createWorkLog(formData);
           if ("error" in res) {
-            setError(res.error);
+            setError(res.error ?? "บันทึกไม่สำเร็จ");
             return;
           }
+          if (res.warning) window.alert(res.warning);
           router.refresh();
           onDone();
         });
@@ -171,15 +200,22 @@ function WorkLogForm({
         />
       </div>
 
-      <div className="flex flex-col gap-1">
-        <label className="text-xs font-medium text-muted-foreground">แนบไฟล์ / รูปภาพ</label>
-        <input ref={fileRef} type="file" name="attachment" accept="image/*,application/pdf" className="text-sm" />
+      <div className="flex flex-col gap-1.5">
+        <label className="text-xs font-medium text-muted-foreground">ไฟล์แนบ / รูปภาพ</label>
+        {files.length > 0 && <AttachmentList items={files} onRemove={removeExisting} compact />}
+        {/* Editing: each file attaches to the entry as soon as it finishes. New entry: on save. */}
+        <FileUploader
+          module="worklog"
+          recordId={existing?.id ?? null}
+          onBusyChange={setUploading}
+          onUploaded={(a) => setFiles((list) => [...list, a])}
+        />
       </div>
 
       {error && <p className="text-xs text-danger">{error}</p>}
 
-      <Button type="submit" disabled={isPending}>
-        {isPending ? "กำลังบันทึก..." : "บันทึก"}
+      <Button type="submit" disabled={isPending || uploading}>
+        {isPending ? "กำลังบันทึก..." : uploading ? "รออัปโหลดไฟล์ให้เสร็จ..." : "บันทึก"}
       </Button>
     </form>
   );
@@ -281,7 +317,7 @@ export function WorkDiaryClient({
 }) {
   const router = useRouter();
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [editing, setEditing] = useState<{ id: string; work_date: string; start_time: string | null; end_time: string | null; tasks: string | null; projectName: string | null } | null>(null);
+  const [editing, setEditing] = useState<EditingEntry | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
@@ -440,7 +476,12 @@ export function WorkDiaryClient({
                         <FileText className="h-3 w-3" /> เปิดไฟล์แนบ
                       </a>
                     )}
-                    {!e.projectName && !e.detail && !e.attachmentUrl && !e.evidence && "-"}
+                    {e.attachments && e.attachments.length > 0 && (
+                      <div className="mt-1 max-w-md">
+                        <AttachmentList items={e.attachments} compact />
+                      </div>
+                    )}
+                    {!e.projectName && !e.detail && !e.attachmentUrl && !e.attachments?.length && !e.evidence && "-"}
                   </td>
                   {i === 0 && (
                     <td rowSpan={rowSpan} className="px-3 py-2">
@@ -460,6 +501,7 @@ export function WorkDiaryClient({
                               end_time: e.endTime ?? null,
                               tasks: e.detail,
                               projectName: e.projectName,
+                              attachments: e.attachments ?? [],
                             });
                             setSheetOpen(true);
                           }}
@@ -499,7 +541,7 @@ export function WorkDiaryClient({
           <DialogHeader>
             <DialogTitle>{editing ? "แก้ไขบันทึกเวลาทำงาน" : "ลงบันทึกเวลางาน"}</DialogTitle>
           </DialogHeader>
-          <WorkLogForm existing={editing} onDone={() => setSheetOpen(false)} />
+          <WorkLogForm key={editing?.id ?? "new"} existing={editing} onDone={() => setSheetOpen(false)} />
         </DialogContent>
       </Dialog>
     </div>

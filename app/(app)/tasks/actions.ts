@@ -6,8 +6,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee } from "@/lib/auth";
 import { isAdmin } from "@/lib/rbac";
 import { notify } from "@/lib/notify";
-import { bkkDateKey } from "@/lib/format-th";
 import { statusLabel } from "@/lib/tasks";
+import { attachmentIdsFrom, linkAttachments, listAttachments, trashAttachmentsOf } from "@/lib/attachments";
 import type { Database, TaskPriorityT, TaskStatusT } from "@/lib/database.types";
 
 // Visibility/permission is enforced by RLS (0066): every read/write below goes
@@ -17,7 +17,6 @@ import type { Database, TaskPriorityT, TaskStatusT } from "@/lib/database.types"
 
 const PRIORITIES: TaskPriorityT[] = ["low", "normal", "high", "urgent"];
 const STATUSES: TaskStatusT[] = ["todo", "in_progress", "waiting", "done", "cancelled"];
-const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // Vercel request body cap (~4.5MB)
 
 const str = (fd: FormData, k: string) => {
   const v = fd.get(k);
@@ -41,50 +40,21 @@ async function personInfo(employeeId: string) {
   return { fullName: emp?.full_name ?? "ไม่ระบุชื่อ", departmentId: emp?.department_id ?? null, deptName };
 }
 
-/** Upload attachments to Drive. Folders are grouped, not one per task:
- *   งาน/{ฝ่าย}/{แผนงาน|งานทั่วไป}/{ผู้รับงาน}
- *   แจ้งซ่อม IT/{ปี}/{เดือน}/{ผู้แจ้ง}
- * File names are prefixed with the task title so they stay identifiable. */
-async function uploadTaskFiles(
-  task: { id: string; kind: string; title: string; plan_name: string | null; assignee_id: string | null; created_by: string; drive_folder_id: string | null },
-  files: File[],
-  uploaderId: string
-): Promise<{ error?: string; folderId?: string }> {
-  if (files.length === 0) return {};
-  if (files.some((f) => f.size > MAX_UPLOAD_BYTES)) return { error: "ไฟล์ใหญ่เกินไป (ไม่เกิน 4MB ต่อครั้ง)" };
-
-  const { getOrCreatePath, getOrCreateDatedFolder, uploadToDrive } = await import("@/lib/google-drive");
-  let folderId = task.drive_folder_id;
-  if (!folderId) {
-    if (task.kind === "it_request") {
-      const requester = await personInfo(task.created_by);
-      folderId = await getOrCreateDatedFolder("แจ้งซ่อม IT", bkkDateKey(new Date()), requester.fullName);
-    } else {
-      const owner = await personInfo(task.assignee_id ?? task.created_by);
-      folderId = await getOrCreatePath(["งาน", owner.deptName ?? "ไม่ระบุฝ่าย", task.plan_name || "งานทั่วไป", owner.fullName]);
-    }
+/** Files picked in the form were uploaded while it was open (components/files/FileUploader);
+ * tie them to the new task. They move into one folder per task:
+ *   02 งาน/<ฝ่าย>/<แผนงาน | งานทั่วไป>/<2569-12-23 ชื่องาน>
+ *   03 แจ้งซ่อม/IT/<2569>/<2569-12-23 เรื่อง (ผู้แจ้ง)>   (lib/drive-layout.ts) */
+async function linkTaskFiles(fd: FormData, taskId: string, kind: "task" | "it_request", me: NonNullable<Awaited<ReturnType<typeof getCurrentEmployee>>>) {
+  const ids = attachmentIdsFrom(fd);
+  if (ids.length === 0) return null;
+  try {
+    const res = await linkAttachments(kind, taskId, ids, me);
+    return res.error ?? null;
+  } catch (err) {
+    console.error("[tasks] linking attachments failed", err);
+    return "ผูกไฟล์แนบไม่สำเร็จ";
   }
-
-  const supabase = await createClient();
-  for (const file of files) {
-    const buf = Buffer.from(await file.arrayBuffer());
-    const safeTitle = task.title.replace(/[\\/:*?"<>|]+/g, " ").slice(0, 60);
-    const up = await uploadToDrive(buf, `${safeTitle} - ${file.name}`, file.type || "application/octet-stream", folderId);
-    const { error } = await supabase.from("task_files").insert({
-      task_id: task.id,
-      drive_file_id: up.id,
-      name: file.name,
-      mime_type: file.type || null,
-      web_view_link: up.webViewLink,
-      uploaded_by: uploaderId,
-    });
-    if (error) return { error: error.message };
-  }
-  if (!task.drive_folder_id) await supabase.from("tasks").update({ drive_folder_id: folderId }).eq("id", task.id);
-  return { folderId };
 }
-
-const filesOf = (fd: FormData) => fd.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
 
 async function logUpdate(taskId: string, actorId: string, body: string | null, from?: string | null, to?: string | null) {
   const supabase = await createClient();
@@ -102,8 +72,6 @@ export async function createTask(formData: FormData) {
   const assigneeId = str(formData, "assigneeId") ?? me.id;
   const priority = (str(formData, "priority") ?? "normal") as TaskPriorityT;
   if (!PRIORITIES.includes(priority)) return { error: "ความสำคัญไม่ถูกต้อง" };
-  const files = filesOf(formData);
-  if (files.some((f) => f.size > MAX_UPLOAD_BYTES)) return { error: "ไฟล์ใหญ่เกินไป (ไม่เกิน 4MB)" };
 
   const assignee = await personInfo(assigneeId);
   const supabase = await createClient();
@@ -125,12 +93,10 @@ export async function createTask(formData: FormData) {
   if (error || !task) return { error: error?.message ?? "สร้างงานไม่สำเร็จ" };
 
   await logUpdate(task.id, me.id, assigneeId === me.id ? "สร้างงาน" : `มอบหมายให้ ${assignee.fullName}`, null, "todo");
-  try {
-    const up = await uploadTaskFiles(task, files, me.id);
-    if (up.error) return { error: `สร้างงานแล้ว แต่แนบไฟล์ไม่สำเร็จ: ${up.error}`, id: task.id };
-  } catch (err) {
-    console.error("[tasks] upload failed", err);
-    return { error: "สร้างงานแล้ว แต่แนบไฟล์ไม่สำเร็จ (ตรวจสอบสิทธิ์ Drive)", id: task.id };
+  const linkError = await linkTaskFiles(formData, task.id, "task", me);
+  if (linkError) {
+    revalidateTasks();
+    return { error: `สร้างงานแล้ว แต่${linkError}`, id: task.id };
   }
 
   if (assigneeId !== me.id) {
@@ -249,35 +215,16 @@ export async function addTaskComment(id: string, body: string) {
   return { ok: true };
 }
 
-export async function attachTaskFiles(id: string, formData: FormData) {
-  const me = await getCurrentEmployee();
-  if (!me) return { error: "unauthorized" };
-  const supabase = await createClient();
-  const { data: t } = await supabase
-    .from("tasks")
-    .select("id, kind, title, plan_name, assignee_id, created_by, drive_folder_id")
-    .eq("id", id)
-    .maybeSingle();
-  if (!t) return { error: "ไม่พบงาน" };
-  const files = filesOf(formData);
-  if (files.length === 0) return { error: "กรุณาเลือกไฟล์" };
-  try {
-    const up = await uploadTaskFiles(t, files, me.id);
-    if (up.error) return { error: up.error };
-  } catch (err) {
-    console.error("[tasks] upload failed", err);
-    return { error: "แนบไฟล์ไม่สำเร็จ (ตรวจสอบสิทธิ์ Drive)" };
-  }
-  await logUpdate(id, me.id, `แนบไฟล์ ${files.map((f) => f.name).join(", ")}`);
-  revalidateTasks();
-  return { ok: true };
-}
+// Adding files to an existing task happens in the browser uploader with recordId = the task:
+// each file is attached (and logged in the timeline) as soon as it finishes — lib/attachments.ts.
 
 export async function deleteTask(id: string) {
   const supabase = await createClient();
   const { error, count } = await supabase.from("tasks").delete({ count: "exact" }).eq("id", id);
   if (error) return { error: error.message };
   if (!count) return { error: "ลบได้เฉพาะผู้สร้างงานหรือแอดมิน" };
+  // Its files go to the Drive trash with it (recoverable for 30 days).
+  await trashAttachmentsOf(["task", "it_request"], id).catch((err) => console.error("[tasks] trashing files failed", err));
   revalidateTasks();
   return { ok: true };
 }
@@ -291,8 +238,6 @@ export async function createItRequest(formData: FormData) {
   if (!title) return { error: "กรุณากรอกอาการ/เรื่องที่แจ้ง" };
   const priority = (str(formData, "priority") ?? "normal") as TaskPriorityT;
   if (!PRIORITIES.includes(priority)) return { error: "ความเร่งด่วนไม่ถูกต้อง" };
-  const files = filesOf(formData);
-  if (files.some((f) => f.size > MAX_UPLOAD_BYTES)) return { error: "ไฟล์ใหญ่เกินไป (ไม่เกิน 4MB)" };
 
   const supabase = await createClient();
   const { data: task, error } = await supabase
@@ -312,13 +257,7 @@ export async function createItRequest(formData: FormData) {
   if (error || !task) return { error: error?.message ?? "แจ้งเรื่องไม่สำเร็จ" };
 
   await logUpdate(task.id, me.id, "แจ้งเรื่อง", null, "todo");
-  try {
-    const up = await uploadTaskFiles(task, files, me.id);
-    if (up.error) return { error: `แจ้งเรื่องแล้ว แต่แนบไฟล์ไม่สำเร็จ: ${up.error}`, id: task.id };
-  } catch (err) {
-    console.error("[tasks] upload failed", err);
-    return { error: "แจ้งเรื่องแล้ว แต่แนบไฟล์ไม่สำเร็จ (ตรวจสอบสิทธิ์ Drive)", id: task.id };
-  }
+  const linkError = await linkTaskFiles(formData, task.id, "it_request", me);
 
   const admin = createAdminClient();
   const { data: team } = await admin.from("it_team").select("employee_id");
@@ -333,6 +272,8 @@ export async function createItRequest(formData: FormData) {
     });
   }
   revalidateTasks();
+  // The request is filed and IT notified either way; a file problem is only reported.
+  if (linkError) return { error: `แจ้งเรื่องแล้ว แต่${linkError}`, id: task.id };
   return { ok: true, id: task.id };
 }
 
@@ -394,15 +335,20 @@ export async function getTaskDetail(id: string) {
   const me = await getCurrentEmployee();
   if (!me) return { error: "unauthorized" as const };
   const supabase = await createClient();
-  const [{ data: files }, { data: updates }] = await Promise.all([
+  const [{ data: visible }, { data: files }, { data: updates }] = await Promise.all([
+    supabase.from("tasks").select("id").eq("id", id).maybeSingle(),
     supabase.from("task_files").select("id, name, web_view_link, mime_type, uploaded_by, created_at").eq("task_id", id).order("created_at"),
     supabase.from("task_updates").select("id, actor_id, body, from_status, to_status, created_at").eq("task_id", id).order("created_at"),
   ]);
+  if (!visible) return { error: "ไม่พบงาน" as const };
+  // New-style files (0078); the task row above was read under RLS, so the caller may see them.
+  const attachments = (await listAttachments(["task", "it_request"], [id])).get(id) ?? [];
   const ids = [...new Set([...(files ?? []).map((f) => f.uploaded_by), ...(updates ?? []).map((u) => u.actor_id)].filter((x): x is string => !!x))];
   const { data: people } = ids.length ? await supabase.from("employee_directory").select("id, full_name").in("id", ids) : { data: [] };
   const name = new Map((people ?? []).map((p) => [p.id, p.full_name]));
   return {
     files: (files ?? []).map((f) => ({ id: f.id, name: f.name, web_view_link: f.web_view_link, mime_type: f.mime_type, uploader_name: (f.uploaded_by && name.get(f.uploaded_by)) || "—", created_at: f.created_at })),
+    attachments,
     updates: (updates ?? []).map((u) => ({ id: u.id, actor_name: (u.actor_id && name.get(u.actor_id)) || "—", body: u.body, from_status: u.from_status, to_status: u.to_status, created_at: u.created_at })),
   };
 }

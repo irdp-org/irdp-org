@@ -65,6 +65,14 @@ export function driveClient() {
   return google.drive({ version: "v3", auth: driveAuth() });
 }
 
+/** Bearer token of the app's Drive account — for raw REST calls the client library doesn't
+ * cover well (resumable upload sessions, authenticated thumbnail fetches). */
+export async function driveAccessToken(): Promise<string> {
+  const { token } = await driveAuth().getAccessToken();
+  if (!token) throw new Error("could not get a Google access token");
+  return token;
+}
+
 export function docsClient() {
   return google.docs({ version: "v1", auth: driveAuth() });
 }

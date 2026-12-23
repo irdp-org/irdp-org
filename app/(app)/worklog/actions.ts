@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee } from "@/lib/auth";
 import { isOversight, isHeadOf } from "@/lib/rbac";
 import { notify } from "@/lib/notify";
+import { attachmentIdsFrom, linkAttachments, trashAttachmentsOf } from "@/lib/attachments";
 
 export type WorkLogInput = {
   workDate: string; // yyyy-MM-dd, ย้อนหลังได้
@@ -49,26 +50,18 @@ async function getOrCreateProjectId(name: string, employeeId: string): Promise<s
   return created.id;
 }
 
-const EXT_TO_MIME: Record<string, string> = {
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  png: "image/png",
-  webp: "image/webp",
-  pdf: "application/pdf",
-};
-function guessContentType(ext: string): string {
-  return EXT_TO_MIME[ext.toLowerCase()] ?? "application/octet-stream";
-}
-
-async function uploadAttachmentIfPresent(formData: FormData, employeeName: string, workDate: string) {
-  const file = formData.get("attachment");
-  if (!(file instanceof File) || file.size === 0) return {};
-  const { getOrCreateDatedFolder, uploadToDrive } = await import("@/lib/google-drive");
-  const folderId = await getOrCreateDatedFolder("บันทึกเวลาทำงาน", workDate, employeeName);
-  const buffer = Buffer.from(await file.arrayBuffer());
-  const ext = (file.name.split(".").pop() || "jpg").toLowerCase();
-  const up = await uploadToDrive(buffer, `${Date.now()}-${file.name}`, file.type || guessContentType(ext), folderId);
-  return { attachment_drive_id: up.id, attachment_url: up.webViewLink };
+/** Files were uploaded while the form was open (components/files/FileUploader); tie them to the
+ * saved entry — they move into 01 พนักงาน/<คน>/01 บันทึกเวลาทำงาน/<ปี>/<เดือน>. */
+async function linkFiles(formData: FormData, workLogId: string, employee: NonNullable<Awaited<ReturnType<typeof getCurrentEmployee>>>) {
+  const ids = attachmentIdsFrom(formData);
+  if (ids.length === 0) return null;
+  try {
+    const res = await linkAttachments("worklog", workLogId, ids, employee);
+    return res.error ?? null;
+  } catch (err) {
+    console.error("[worklog] linking attachments failed", err);
+    return "บันทึกแล้ว แต่ผูกไฟล์แนบไม่สำเร็จ";
+  }
 }
 
 export async function createWorkLog(formData: FormData) {
@@ -81,28 +74,25 @@ export async function createWorkLog(formData: FormData) {
   const projectName = String(formData.get("projectName") ?? "").trim();
   const projectId = projectName ? await getOrCreateProjectId(projectName, employee.id) : null;
 
-  let attachment: { attachment_drive_id?: string; attachment_url?: string } = {};
-  try {
-    attachment = await uploadAttachmentIfPresent(formData, employee.full_name, parsed.workDate);
-  } catch (err) {
-    console.error("[worklog] attachment upload failed", err);
-    return { error: "แนบไฟล์ไม่สำเร็จ (ตรวจสอบสิทธิ์ Drive)" };
-  }
-
   const supabase = await createClient();
-  const { error } = await supabase.from("work_logs").insert({
-    employee_id: employee.id,
-    work_date: parsed.workDate,
-    start_time: parsed.startTime,
-    end_time: parsed.endTime,
-    tasks: parsed.tasks,
-    project_id: projectId,
-    ...attachment,
-  });
-  if (error) return { error: error.message };
+  const { data: row, error } = await supabase
+    .from("work_logs")
+    .insert({
+      employee_id: employee.id,
+      work_date: parsed.workDate,
+      start_time: parsed.startTime,
+      end_time: parsed.endTime,
+      tasks: parsed.tasks,
+      project_id: projectId,
+    })
+    .select("id")
+    .single();
+  if (error || !row) return { error: error?.message ?? "บันทึกไม่สำเร็จ" };
 
+  // The entry is saved either way; a linking problem is reported, not treated as a failed save.
+  const warning = await linkFiles(formData, row.id, employee);
   revalidatePath("/worklog");
-  return { ok: true };
+  return { ok: true, warning };
 }
 
 export async function updateWorkLog(id: string, formData: FormData) {
@@ -114,14 +104,6 @@ export async function updateWorkLog(id: string, formData: FormData) {
 
   const projectName = String(formData.get("projectName") ?? "").trim();
   const projectId = projectName ? await getOrCreateProjectId(projectName, employee.id) : null;
-
-  let attachment: { attachment_drive_id?: string; attachment_url?: string } = {};
-  try {
-    attachment = await uploadAttachmentIfPresent(formData, employee.full_name, parsed.workDate);
-  } catch (err) {
-    console.error("[worklog] attachment upload failed", err);
-    return { error: "แนบไฟล์ไม่สำเร็จ (ตรวจสอบสิทธิ์ Drive)" };
-  }
 
   const supabase = await createClient();
   const { error } = await supabase
@@ -135,13 +117,13 @@ export async function updateWorkLog(id: string, formData: FormData) {
       end_auto: false,
       tasks: parsed.tasks,
       project_id: projectId,
-      ...attachment,
     })
     .eq("id", id);
   if (error) return { error: error.message };
 
+  const warning = await linkFiles(formData, id, employee);
   revalidatePath("/worklog");
-  return { ok: true };
+  return { ok: true, warning };
 }
 
 /**
@@ -183,8 +165,10 @@ export async function checkOutWorkLog(id: string) {
 
 export async function deleteWorkLog(id: string) {
   const supabase = await createClient();
-  const { error } = await supabase.from("work_logs").delete().eq("id", id);
+  const { error, count } = await supabase.from("work_logs").delete({ count: "exact" }).eq("id", id);
   if (error) return { error: error.message };
+  // Its files go to the Drive trash with it (recoverable for 30 days).
+  if (count) await trashAttachmentsOf(["worklog"], id).catch((err) => console.error("[worklog] trashing files failed", err));
   revalidatePath("/worklog");
   return { ok: true };
 }

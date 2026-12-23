@@ -468,6 +468,25 @@ export interface Database {
           drive_folder_id?: string | null;
         }
       >;
+      // 0078_file_attachments.sql — one register for every file attached from the web
+      // (not the old storage-era `attachments` table above).
+      file_attachments: TableShape<{
+        id: string;
+        module: string;
+        record_id: string | null;
+        employee_id: string | null;
+        uploaded_by: string;
+        name: string;
+        mime_type: string | null;
+        size_bytes: number | null;
+        drive_file_id: string | null;
+        drive_folder_id: string | null;
+        upload_session: string | null;
+        restricted: boolean;
+        status: "uploading" | "ready" | "trashed";
+        created_at: string;
+        trashed_at: string | null;
+      }>;
       task_files: TableShape<{
         id: string;
         task_id: string;
