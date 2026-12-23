@@ -9,6 +9,7 @@ import { getOrCreateSubfolder, THAI_MONTHS } from "./google-drive";
  *   01 พนักงาน/<ชื่อ สกุล (รหัส)>/<01 บันทึกเวลาทำงาน>/<2569>/<12-ธันวาคม>/
  *   02 งาน/<ฝ่าย>/<แผนงาน | งานทั่วไป>/<2569-12-23 ชื่องาน>/
  *   03 แจ้งซ่อม/IT/<2569>/<2569-12-23 เรื่อง (ผู้แจ้ง)>/
+ *   04 ข่าวสาร-ประกาศ/<2569>/<2569-12-23 หัวข้อข่าว>/   posters, PDFs attached to an announcement
  *
  * Person and task folders are found by a Drive custom property (irdpEmployeeId / irdpTaskId),
  * not by name: renaming a person or a task renames the folder instead of starting a new one,
@@ -19,6 +20,7 @@ export const LAYOUT = {
   people: "01 พนักงาน",
   tasks: "02 งาน",
   repairs: "03 แจ้งซ่อม",
+  news: "04 ข่าวสาร-ประกาศ",
 } as const;
 
 export const PERSON_SUB = {
@@ -130,4 +132,12 @@ export async function taskFolder(
   const dept = await getOrCreateSubfolder(safeName(ctx.deptName ?? "ไม่ระบุฝ่าย"), root);
   const plan = await getOrCreateSubfolder(safeName(task.plan_name || "งานทั่วไป"), dept);
   return folderByProperty(plan, "irdpTaskId", task.id, safeName(`${stamp} ${safeName(task.title, 60)}`, 120));
+}
+
+/** 04 ข่าวสาร-ประกาศ/<พ.ศ.>/<2569-12-23 หัวข้อ> — one folder per announcement. */
+export async function announcementFolder(a: { id: string; title: string }, createdDate: string): Promise<string> {
+  const { year, stamp } = beDateParts(createdDate);
+  const root = await getOrCreateSubfolder(LAYOUT.news);
+  const y = await getOrCreateSubfolder(year, root);
+  return folderByProperty(y, "irdpAnnouncementId", a.id, safeName(`${stamp} ${safeName(a.title, 80)}`, 120));
 }

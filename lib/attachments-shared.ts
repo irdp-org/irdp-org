@@ -1,7 +1,7 @@
 // Shared by the browser uploader and the server (no server-only imports here).
 
 /** Menus that can carry attachments. Add a key here + a handler in lib/attachments.ts. */
-export const ATTACHMENT_MODULES = ["worklog", "task", "it_request"] as const;
+export const ATTACHMENT_MODULES = ["worklog", "task", "it_request", "announcement"] as const;
 export type AttachmentModule = (typeof ATTACHMENT_MODULES)[number];
 
 export function isAttachmentModule(v: unknown): v is AttachmentModule {

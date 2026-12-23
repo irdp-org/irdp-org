@@ -7,6 +7,7 @@ import { getCurrentEmployee } from "@/lib/auth";
 import { notify } from "@/lib/notify";
 import { LEAVE_LABELS_TH } from "@/lib/leave";
 import { deleteEvent } from "@/lib/google-calendar";
+import { syncDriverLeaves } from "@/lib/driver-leave";
 import type { Database } from "@/lib/database.types";
 
 type ApprovalAction = "approve" | "reject" | "return" | "cancel";
@@ -70,6 +71,8 @@ export async function decideLeaveRequest(id: string, action: ApprovalAction, not
     await runPostApprovalSideEffects(row);
   }
 
+  // the van driver's leave shows on the calendar and blocks van bookings (lib/driver-leave.ts)
+  await syncDriverLeaves({ leaveIds: [id] });
   revalidatePath("/leave");
   return { ok: true };
 }
@@ -192,6 +195,8 @@ export async function adminCancelApprovedLeave(id: string, reason: string) {
     }
   }
 
+  // the van driver's leave shows on the calendar and blocks van bookings (lib/driver-leave.ts)
+  await syncDriverLeaves({ leaveIds: [id] });
   revalidatePath("/leave");
   revalidatePath("/calendar");
   return { ok: true };
@@ -227,6 +232,8 @@ export async function adminDeleteLeaveRequest(id: string) {
   const { error } = await admin.from("leave_requests").delete().eq("id", id);
   if (error) return { error: error.message };
 
+  // the van driver's leave shows on the calendar and blocks van bookings (lib/driver-leave.ts)
+  await syncDriverLeaves({ leaveIds: [id] });
   revalidatePath("/leave");
   revalidatePath("/calendar");
   return { ok: true };

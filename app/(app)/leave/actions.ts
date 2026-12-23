@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee, type Employee } from "@/lib/auth";
+import { syncDriverLeaves } from "@/lib/driver-leave";
 import { notify } from "@/lib/notify";
 import {
   computeLeaveHours,
@@ -194,6 +195,8 @@ export async function createLeaveRequest(formData: FormData) {
     );
   }
 
+  // the van driver's leave shows on the calendar and blocks van bookings (lib/driver-leave.ts)
+  await syncDriverLeaves({ leaveIds: [row.id] });
   revalidatePath("/leave");
   return { ok: true, id: row.id };
 }
@@ -319,6 +322,8 @@ export async function updateLeaveRequest(id: string, formData: FormData) {
     );
   }
 
+  // the van driver's leave shows on the calendar and blocks van bookings (lib/driver-leave.ts)
+  await syncDriverLeaves({ leaveIds: [id] });
   revalidatePath("/leave");
   return { ok: true };
 }
@@ -478,6 +483,8 @@ export async function adminUpdateLeaveRequest(id: string, formData: FormData) {
     );
   }
 
+  // the van driver's leave shows on the calendar and blocks van bookings (lib/driver-leave.ts)
+  await syncDriverLeaves({ leaveIds: [id] });
   for (const path of ["/leave", "/calendar", "/reports", "/reports/timeline", "/worklog"]) revalidatePath(path);
   return warning ? { ok: true, warning } : { ok: true };
 }
@@ -488,6 +495,8 @@ export async function cancelLeaveRequest(id: string) {
   // can do this and lock it down to a pure status change.
   const { error } = await supabase.from("leave_requests").update({ status: "cancelled" }).eq("id", id);
   if (error) return { error: error.message };
+  // the van driver's leave shows on the calendar and blocks van bookings (lib/driver-leave.ts)
+  await syncDriverLeaves({ leaveIds: [id] });
   revalidatePath("/leave");
   return { ok: true };
 }

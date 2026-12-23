@@ -2,8 +2,10 @@
 
 import { useState, useTransition, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Send, Trash2, MessageCircle } from "lucide-react";
+import { Send, Trash2, MessageCircle, CalendarDays } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AttachmentList } from "@/components/files/AttachmentList";
+import { fileUrl, isImageMime, type AttachmentDto } from "@/lib/attachments-shared";
 import { addComment, deleteComment } from "@/app/(app)/announcements/actions";
 
 type Comment = {
@@ -51,11 +53,16 @@ function timeAgo(iso: string): string {
 
 export function AnnouncementDetailClient({
   announcement,
+  eventLabel = null,
+  attachments = [],
   comments: initialComments,
   currentEmployeeId,
   isEditor,
 }: {
   announcement: Announcement;
+  /** "25–26 ก.พ. 2570" when the announcement is on the calendar */
+  eventLabel?: string | null;
+  attachments?: AttachmentDto[];
   comments: Comment[];
   currentEmployeeId: string;
   isEditor: boolean;
@@ -101,9 +108,28 @@ export function AnnouncementDetailClient({
               weekday: "long", day: "numeric", month: "long", year: "numeric",
             })}
           </p>
+          {eventLabel && (
+            <p className="flex items-center gap-1.5 self-start rounded-lg bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
+              <CalendarDays className="h-3.5 w-3.5" /> {eventLabel} · อยู่ในปฏิทินแล้ว
+            </p>
+          )}
           <div className="border-t border-border pt-3">
             <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap">{announcement.body}</p>
           </div>
+          {/* Posters full width (tap to open the original); other files as a list */}
+          {attachments.some((a) => isImageMime(a.mimeType)) && (
+            <div className="flex flex-col gap-2">
+              {attachments.filter((a) => isImageMime(a.mimeType)).map((a) => (
+                <a key={a.id} href={fileUrl(a.id)} target="_blank" rel="noopener noreferrer" className="block overflow-hidden rounded-xl border border-border">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- private file streamed by /api/files */}
+                  <img src={fileUrl(a.id)} alt={a.name} loading="lazy" className="w-full h-auto" />
+                </a>
+              ))}
+            </div>
+          )}
+          {attachments.some((a) => !isImageMime(a.mimeType)) && (
+            <AttachmentList items={attachments.filter((a) => !isImageMime(a.mimeType))} />
+          )}
         </div>
       </div>
 

@@ -12,14 +12,28 @@ const LUNCH_START = "12:00";
 const LUNCH_END = "13:00";
 export const FULL_DAY_HOURS = 7.5;
 
+/** Every leave type a request can carry. `unpaid` (ลาไม่รับเงินเดือน, 0079/0080) has no
+ * entitlement and is never deducted from a balance — fn_recompute_leave_balance only
+ * counts sick/personal/vacation — but HR still needs its days for payroll. */
+export const LEAVE_CODES = ["sick", "personal", "vacation", "unpaid"] as const;
+/** Types with a yearly entitlement (leave_balances rows). */
+export const BALANCE_LEAVE_CODES = ["sick", "personal", "vacation"] as const;
+export function deductsBalance(code: string): boolean {
+  return (BALANCE_LEAVE_CODES as readonly string[]).includes(code);
+}
+
 export const leaveRequestSchema = z
   .object({
-    leaveCode: z.enum(["sick", "personal", "vacation"]),
+    leaveCode: z.enum(LEAVE_CODES),
     startDate: z.string().min(1, "กรุณาเลือกวันที่เริ่ม"),
     endDate: z.string().min(1, "กรุณาเลือกวันที่สิ้นสุด"),
     startTime: z.string().regex(/^\d{2}:\d{2}$/, "รูปแบบเวลาไม่ถูกต้อง"),
     endTime: z.string().regex(/^\d{2}:\d{2}$/, "รูปแบบเวลาไม่ถูกต้อง"),
     reason: z.string().max(500).optional(),
+  })
+  .refine((v) => v.leaveCode !== "unpaid" || (v.reason ?? "").trim().length >= 3, {
+    message: "ลาไม่รับเงินเดือน กรุณาระบุเหตุผลการลา",
+    path: ["reason"],
   })
   .refine((v) => v.endDate >= v.startDate, {
     message: "วันสิ้นสุดต้องไม่ก่อนวันเริ่ม",
@@ -203,6 +217,7 @@ export const LEAVE_LABELS_TH: Record<Database["public"]["Enums"]["leave_code_t"]
   sick: "ลาป่วย",
   personal: "ลากิจ",
   vacation: "ลาพักร้อน",
+  unpaid: "ลาไม่รับเงินเดือน",
 };
 
 export const LEAVE_STATUS_LABELS_TH: Record<

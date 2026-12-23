@@ -1,10 +1,13 @@
+import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { DRIVER_LEAVE_MODULE, syncDriverLeaves, whenLabel } from "@/lib/driver-leave";
 import { getCurrentEmployee } from "@/lib/auth";
 import { canEdit } from "@/lib/rbac";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   VanBookingClient,
+  type DriverOffDay,
   type VanBookingRow,
   type VehicleInfo,
 } from "@/components/booking/VanBookingClient";
@@ -27,6 +30,10 @@ export default async function BookingPage({
 }) {
   const employee = await getCurrentEmployee();
   if (!employee) return null;
+
+  // Safety net for the driver-leave calendar rows (normally synced on every leave change);
+  // runs after the response so it never slows the page.
+  after(() => syncDriverLeaves());
 
   const supabase = await createClient();
   // "Upcoming" window: today (Bangkok, start of day) through 30 days ahead —
@@ -234,7 +241,35 @@ export default async function BookingPage({
     approval_status: b.approval_status,
   }));
 
+  // The van driver's leave (org-scope calendar rows kept by lib/driver-leave.ts).
+  const { data: driverLeaveRows } = await supabase
+    .from("calendar_events")
+    .select("id, title, description, start_at, end_at, all_day")
+    .eq("source_module", DRIVER_LEAVE_MODULE)
+    .order("start_at");
+  const driverOff: DriverOffDay[] = (driverLeaveRows ?? [])
+    .filter((r) => r.end_at && r.end_at >= now && r.start_at <= horizon)
+    .map((r) => ({
+      id: r.id,
+      start_at: r.start_at,
+      end_at: r.end_at!,
+      all_day: r.all_day,
+      pending: r.title.includes("(รออนุมัติ)"),
+      label: whenLabel(r.start_at, r.end_at!, r.all_day),
+    }));
+
   const calendarEvents = [
+    ...(driverLeaveRows ?? []).map((r) => ({
+      id: `driver-leave-${r.id}`,
+      type: "driver_leave" as const,
+      requester_id: "",
+      title: r.title.replace(/^🚐\s*/, ""),
+      sub: r.description ?? "",
+      start_at: r.start_at,
+      end_at: r.end_at ?? r.start_at,
+      requester: "",
+      status: "booked",
+    })),
     ...(calVan ?? []).map((b) => {
       const passengers = calPassengersByBooking.get(b.id) ?? [];
       const expenses = [b.has_tollway ? "ค่าทางด่วน" : "", b.has_fuel ? "ค่าน้ำมัน" : "", b.other_expense || ""]
@@ -472,6 +507,7 @@ export default async function BookingPage({
               employees={employeeOptions}
               currentEmployeeId={employee.id}
               canEdit={userCanEdit}
+              driverOff={driverOff}
             />
           </TabsContent>
 

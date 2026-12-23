@@ -19,6 +19,7 @@ import { generateDocFromTemplate, stampSignatureAtMarker, docIdFromUrl } from "@
 import { sendMail } from "@/lib/gmail";
 import { canDecideBooking, patchBooking, settleBookingApproval } from "@/lib/booking-approval";
 import { BOOKING_KIND_LABEL, type BookingKind } from "@/lib/booking-approval-const";
+import { DRIVER_LEAVE_MODULE, driverLeaveConflict } from "@/lib/driver-leave";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -144,10 +145,12 @@ async function getGoogleCalendarConflict(
   // e.g. something added straight into the Google calendar.
   const admin = createAdminClient();
   const ids = events.map((e) => e.id).filter((x): x is string => !!x);
+  // The van calendar also carries the driver's leave (lib/driver-leave.ts) — that is
+  // ours too, and is enforced separately by driverLeaveConflict.
   const { data: linked } = await admin
     .from("calendar_events")
     .select("google_event_id")
-    .eq("source_module", key)
+    .in("source_module", key === "van" ? [key, DRIVER_LEAVE_MODULE] : [key])
     .in("google_event_id", ids);
   const appOwned = new Set((linked ?? []).map((l) => l.google_event_id));
 
@@ -224,6 +227,9 @@ export async function createVanBooking(formData: FormData) {
   const slot = bookingSlot(date, startTime, endDate, endTime);
   if ("error" in slot) return { error: slot.error };
   const { startAt, endAt } = slot;
+
+  const driverOff = await driverLeaveConflict(vehicleId, startAt, endAt);
+  if (driverOff) return { error: driverOff };
 
   const conflict = await getVanConflict(vehicleId, startAt, endAt);
   if (conflict) {
@@ -353,6 +359,10 @@ export async function updateVanBooking(id: string, formData: FormData) {
   if ("error" in slot) return { error: slot.error };
   const { startAt, endAt } = slot;
 
+  if (auth.live) {
+    const driverOff = await driverLeaveConflict(current.vehicle_id, startAt, endAt);
+    if (driverOff) return { error: driverOff };
+  }
   const conflict = auth.live ? await getVanConflict(current.vehicle_id, startAt, endAt, id) : null;
   if (conflict) {
     const destTxt = conflict.destination ? ` (ปลายทาง: ${conflict.destination})` : "";

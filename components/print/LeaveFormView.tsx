@@ -22,7 +22,8 @@ export function LeaveFormView({ f }: { f: LeaveForm }) {
         <Field label="ตำแหน่ง">{f.applicant.position}</Field>
         <Field label="ฝ่าย">{f.deptName}</Field>
       </div>
-      <Field label="เพื่อ">ขอลา{f.typeLabel}</Field>
+      {/* "ขอลา" + ป่วย / กิจ / พักร้อน / ไม่รับเงินเดือน (the label minus its own leading "ลา") */}
+      <Field label="เพื่อ">ขอลา{f.typeLabel.replace(/^ลา/, "")}</Field>
       <Field label="เริ่มลาตั้งแต่">{when(f.startDate, f.startTime)}</Field>
       <Field label="สิ้นสุดการลา">{when(f.endDate, f.endTime)}</Field>
     </div>

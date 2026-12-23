@@ -14,7 +14,7 @@ export type TrainingHistoryEntry = { name: string; organizer: string; year: stri
 export type RoleT = "employee" | "dept_head" | "hr" | "admin" | "exec";
 export type EmployeeStatusT = "active" | "inactive" | "pending";
 export type PresenceStatusT = "available" | "busy" | "meeting" | "away";
-export type LeaveCodeT = "sick" | "personal" | "vacation";
+export type LeaveCodeT = "sick" | "personal" | "vacation" | "unpaid";
 export type RequestStatusT =
   | "draft"
   | "submitted"
@@ -31,7 +31,7 @@ export type AssignStatusT = "pending_accept" | "accepted" | "returned";
 export type BookingStatusT = "booked" | "cancelled";
 // 0077_booking_approval.sql — NULL on a booking = made before the approval step existed.
 export type BookingApprovalT = "pending" | "approved" | "rejected";
-export type CalTypeT = "holiday" | "meeting" | "merit" | "activity" | "leave" | "booking";
+export type CalTypeT = "holiday" | "meeting" | "merit" | "activity" | "leave" | "booking" | "announcement";
 export type CalScopeT = "org" | "dept" | "personal";
 export type StockTxKindT = "purchase" | "deduct" | "return" | "adjust";
 export type QmsDocTypeT = "manual" | "procedure" | "work_instruction" | "form";
@@ -1239,6 +1239,10 @@ export interface Database {
         category: string;
         is_published: boolean;
         notify_push: boolean;
+        /** 0080: optional date(s) that put the announcement on the org calendar */
+        event_start_at: string | null;
+        event_end_at: string | null;
+        event_all_day: boolean;
         created_by: string | null;
         created_at: string;
         updated_at: string;

@@ -264,6 +264,11 @@ export function LeaveRequestSheet({
                 ))}
               </SelectContent>
             </Select>
+            {leaveCode === "unpaid" && (
+              <p className="rounded-lg bg-surface px-3 py-2 text-xs text-muted-foreground">
+                ลาไม่รับเงินเดือน: ไม่หักวันลาคงเหลือ แต่จะไม่ได้รับเงินเดือนในช่วงที่ลา (HR ใช้ข้อมูลนี้คำนวณเงินเดือน) · ต้องระบุเหตุผล
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -345,8 +350,11 @@ export function LeaveRequestSheet({
           )}
 
           <div className="flex flex-col gap-1.5">
-            <Label>เหตุผล</Label>
+            <Label>เหตุผล{leaveCode === "unpaid" ? " *" : ""}</Label>
             <Textarea rows={3} {...form.register("reason")} />
+            {form.formState.errors.reason && (
+              <p className="text-sm text-danger">{form.formState.errors.reason.message}</p>
+            )}
           </div>
 
           <div className="flex flex-col gap-1.5">

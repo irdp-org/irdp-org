@@ -62,7 +62,11 @@ type Props = {
   employees: EmployeeOption[];
   currentEmployeeId: string;
   canEdit: boolean;
+  /** Upcoming days the van's driver is on leave — booking is refused then (lib/driver-leave.ts). */
+  driverOff?: DriverOffDay[];
 };
+
+export type DriverOffDay = { id: string; start_at: string; end_at: string; all_day: boolean; pending: boolean; label: string };
 
 function formatTimeRange(startAt: string, endAt: string) {
   const start = new Date(startAt);
@@ -93,6 +97,7 @@ export function VanBookingClient({
   employees,
   currentEmployeeId,
   canEdit,
+  driverOff = [],
 }: Props) {
   const [view, setView] = useState<"upcoming" | "history">("upcoming");
   const router = useRouter();
@@ -236,6 +241,19 @@ export function VanBookingClient({
 
   return (
     <div className="flex flex-col gap-4">
+      {driverOff.length > 0 && (
+        <div className="rounded-2xl border border-danger/30 bg-danger/5 px-4 py-3 text-sm">
+          <p className="font-medium text-danger">วันที่คนขับรถลา — งดจองรถตู้</p>
+          <ul className="mt-1 flex flex-col gap-0.5 text-xs text-foreground">
+            {driverOff.map((d) => (
+              <li key={d.id}>
+                • {d.label}
+                {d.pending && <span className="text-muted-foreground"> (ใบลารออนุมัติ)</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {/* Vehicle info + book button */}
       <div className="flex items-center justify-between rounded-2xl border border-border bg-surface px-4 py-3">
         <div className="flex items-center gap-3">

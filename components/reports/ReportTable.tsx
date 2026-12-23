@@ -299,6 +299,7 @@ export function ReportTable({
                 <option value="vacation">{LEAVE_LABELS_TH.vacation}</option>
                 <option value="personal">{LEAVE_LABELS_TH.personal}</option>
                 <option value="sick">{LEAVE_LABELS_TH.sick}</option>
+                <option value="unpaid">{LEAVE_LABELS_TH.unpaid}</option>
               </optgroup>
               <optgroup label="นอกสถานที่ / นอกเวลา">
                 <option value="group:field">นอกสถานที่/เวลา ทั้งหมด</option>

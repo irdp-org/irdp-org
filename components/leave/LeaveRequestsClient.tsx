@@ -48,7 +48,7 @@ export type LeaveBalanceRow = {
 
 export type OwnLeaveRequest = {
   id: string;
-  leave_code: "sick" | "personal" | "vacation";
+  leave_code: LeaveCodeT;
   start_at: string;
   end_at: string;
   hours: number;
@@ -62,6 +62,7 @@ const LEAVE_SERIES: BarSeries[] = [
   { key: "sick", label: "ลาป่วย", className: "bg-warning" },
   { key: "personal", label: "ลากิจ", className: "bg-primary" },
   { key: "vacation", label: "ลาพักร้อน", className: "bg-success" },
+  { key: "unpaid", label: "ลาไม่รับเงินเดือน", className: "bg-slate-400" },
 ];
 
 const STATUS_VARIANT: Record<OwnLeaveRequest["status"], "default" | "secondary" | "destructive" | "outline"> = {
@@ -121,7 +122,7 @@ export function LeaveRequestsClient({
   );
   const chartYearRequests = requests.filter((r) => bkkYearMonth(r.start_at).y === chartYear);
   const monthlyValues = Array.from({ length: 12 }, (_, m) => {
-    const v = { sick: 0, personal: 0, vacation: 0 };
+    const v: Record<LeaveCodeT, number> = { sick: 0, personal: 0, vacation: 0, unpaid: 0 };
     for (const r of chartYearRequests) {
       if (r.status === "approved" && bkkYearMonth(r.start_at).m === m) v[r.leave_code] += r.hours;
     }
@@ -133,6 +134,10 @@ export function LeaveRequestsClient({
   const balanceByCode = new Map(balances.map((b) => [b.leave_code, b]));
   const usedThisYearHours = requests
     .filter((r) => r.status === "approved" && new Date(r.start_at).getFullYear() === year)
+    .reduce((sum, r) => sum + r.hours, 0);
+  // ลาไม่รับเงินเดือน has no entitlement — shown as days taken, not a balance.
+  const unpaidThisYearHours = requests
+    .filter((r) => r.leave_code === "unpaid" && r.status === "approved" && new Date(r.start_at).getFullYear() === year)
     .reduce((sum, r) => sum + r.hours, 0);
 
   function handleCancel(id: string) {
@@ -183,6 +188,15 @@ export function LeaveRequestsClient({
               </div>
             );
           })}
+          {unpaidThisYearHours > 0 && (
+            <div className="rounded-xl border border-border bg-surface p-4 sm:col-span-3">
+              <p className="text-sm font-medium text-foreground">{LEAVE_LABELS_TH.unpaid} ({year})</p>
+              <p className="mt-1 text-xl font-semibold text-foreground">
+                {unpaidThisYearHours} ชม. ({(unpaidThisYearHours / 7.5).toFixed(1).replace(/\.0$/, "")} วัน)
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">ไม่หักวันลาคงเหลือ · ไม่ได้รับเงินเดือนในวันที่ลา</p>
+            </div>
+          )}
           <div className="rounded-xl border border-border bg-surface p-4 sm:col-span-3">
             <p className="text-sm font-medium text-foreground">รวมทุกประเภทที่ลาไปแล้ว ({year})</p>
             <p className="mt-1 text-xl font-semibold text-foreground">

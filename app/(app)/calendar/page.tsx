@@ -1,5 +1,7 @@
 import { startOfMonth, endOfMonth, subMonths, addMonths, parse, isValid } from "date-fns";
+import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { syncDriverLeaves } from "@/lib/driver-leave";
 import { getCurrentEmployee } from "@/lib/auth";
 import { canEdit } from "@/lib/rbac";
 import { PageHeader } from "@/components/shell/PageHeader";
@@ -19,6 +21,9 @@ export default async function CalendarPage({
 
   const rangeStart = startOfMonth(month).toISOString();
   const rangeEnd = endOfMonth(month).toISOString();
+
+  // Safety net for the van driver's leave rows (normally synced on every leave change).
+  after(() => syncDriverLeaves());
 
   const supabase = await createClient();
   // RLS already scopes visibility correctly per role (org / own dept / own / oversight).

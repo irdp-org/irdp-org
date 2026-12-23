@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { MessageCircle, ChevronRight, Megaphone } from "lucide-react";
+import { MessageCircle, ChevronRight, Megaphone, CalendarDays, Paperclip } from "lucide-react";
+import { listAttachments } from "@/lib/attachments";
+import { eventDateLabel } from "@/lib/announcement-shared";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentEmployee } from "@/lib/auth";
 import { PageHeader } from "@/components/shell/PageHeader";
@@ -37,7 +39,7 @@ export default async function AnnouncementsPage() {
   const supabase = await createClient();
   const { data: announcements } = await supabase
     .from("announcements")
-    .select("id, title, body, category, created_at")
+    .select("id, title, body, category, created_at, event_start_at, event_end_at, event_all_day")
     .eq("is_published", true)
     .order("created_at", { ascending: false })
     .limit(50);
@@ -50,6 +52,8 @@ export default async function AnnouncementsPage() {
         .select("announcement_id")
         .in("announcement_id", ids)
     : { data: [] };
+
+  const files = await listAttachments(["announcement"], ids);
 
   const countMap = new Map<string, number>();
   for (const c of commentCounts ?? []) {
@@ -81,8 +85,20 @@ export default async function AnnouncementsPage() {
               </div>
               <p className="text-sm font-semibold text-foreground leading-snug line-clamp-2">{ann.title}</p>
               <p className="text-xs text-muted-foreground line-clamp-2">{ann.body}</p>
-              <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
                 <span>{timeAgo(ann.created_at)}</span>
+                {ann.event_start_at && (
+                  <span className="flex items-center gap-1 font-medium text-primary">
+                    <CalendarDays className="h-3 w-3" />
+                    {eventDateLabel(ann.event_start_at, ann.event_end_at, ann.event_all_day)}
+                  </span>
+                )}
+                {(files.get(ann.id)?.length ?? 0) > 0 && (
+                  <span className="flex items-center gap-1">
+                    <Paperclip className="h-3 w-3" />
+                    {files.get(ann.id)!.length} ไฟล์
+                  </span>
+                )}
                 {(countMap.get(ann.id) ?? 0) > 0 && (
                   <span className="flex items-center gap-1">
                     <MessageCircle className="h-3 w-3" />

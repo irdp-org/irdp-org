@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { driveClient } from "@/lib/google-sa";
 import { deleteFromDrive } from "@/lib/google-drive";
-import { attachmentFileName, employeeDatedFolder, safeName, stagingFolder, taskFolder } from "@/lib/drive-layout";
+import { announcementFolder, attachmentFileName, employeeDatedFolder, safeName, stagingFolder, taskFolder } from "@/lib/drive-layout";
 import { bkkDateKey } from "@/lib/format-th";
 import { canEdit, isOversight } from "@/lib/rbac";
 import type { Employee } from "@/lib/auth";
@@ -33,10 +33,11 @@ type TaskCtx = {
   createdBy: string;
   departmentId: string | null;
 };
-type RecordCtx = WorklogCtx | TaskCtx;
+type AnnouncementCtx = { kind: "announcement"; id: string; title: string; createdAt: string };
+type RecordCtx = WorklogCtx | TaskCtx | AnnouncementCtx;
 
 type Handler = {
-  table: "work_logs" | "tasks";
+  table: "work_logs" | "tasks" | "announcements";
   /** Shown in file names: 2569-12-23_<typeLabel>_<ชื่อเดิม> */
   typeLabel: string;
   /** The record, if `me` may attach files to it. */
@@ -96,6 +97,24 @@ const HANDLERS: Record<AttachmentModule, Handler> = {
   },
   task: { table: "tasks", typeLabel: "งาน", load: (id) => loadTask(id, "task"), target: taskTarget, afterLinked: logTaskFiles },
   it_request: { table: "tasks", typeLabel: "แจ้งซ่อม", load: (id) => loadTask(id, "it_request"), target: taskTarget, afterLinked: logTaskFiles },
+  // Posters / PDFs on a news item. Only admin/HR (who write announcements) attach; everyone who
+  // can read the announcement (published → all staff, per its RLS) can open them.
+  announcement: {
+    table: "announcements",
+    typeLabel: "ประกาศ",
+    async load(recordId, me) {
+      if (!canEdit(me.role)) return null;
+      const admin = createAdminClient();
+      const { data: a } = await admin.from("announcements").select("id, title, created_at").eq("id", recordId).maybeSingle();
+      return a ? { kind: "announcement", id: a.id, title: a.title, createdAt: a.created_at } : null;
+    },
+    async target(ctx, me) {
+      if (ctx.kind !== "announcement") throw new Error("not an announcement");
+      const createdDate = bkkDateKey(ctx.createdAt);
+      const folderId = await announcementFolder({ id: ctx.id, title: ctx.title }, createdDate);
+      return { folderId, isoDate: createdDate, employeeId: me.id };
+    },
+  },
 };
 
 export const moduleTable = (m: AttachmentModule) => HANDLERS[m].table;

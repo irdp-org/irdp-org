@@ -2,8 +2,14 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Pencil, Trash2, Eye, EyeOff, Bell, X, Check } from "lucide-react";
+import { Plus, Pencil, Trash2, Eye, EyeOff, Bell, X, CalendarDays, Paperclip } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FileUploader } from "@/components/files/FileUploader";
+import { AttachmentList } from "@/components/files/AttachmentList";
+import { removeFile } from "@/app/(app)/files/actions";
+import { bkkDateKey, bkkTimeHHMM } from "@/lib/format-th";
+import { eventDateLabel } from "@/lib/announcement-shared";
+import type { AttachmentDto } from "@/lib/attachments-shared";
 import {
   createAnnouncement,
   updateAnnouncement,
@@ -31,14 +37,40 @@ type FormState = {
   category: string;
   is_published: boolean;
   notify_push: boolean;
+  /** show on the org calendar */
+  event_on: boolean;
+  event_start_date: string;
+  event_end_date: string;
+  event_all_day: boolean;
+  event_start_time: string;
+  event_end_time: string;
 };
 
 function empty(): FormState {
-  return { title: "", body: "", category: "news", is_published: false, notify_push: false };
+  return {
+    title: "", body: "", category: "news", is_published: false, notify_push: false,
+    event_on: false, event_start_date: "", event_end_date: "", event_all_day: true, event_start_time: "09:00", event_end_time: "16:00",
+  };
 }
+
+function fromRow(a: AdminAnnouncement): FormState {
+  const allDay = a.event_all_day;
+  return {
+    title: a.title, body: a.body, category: a.category, is_published: a.is_published, notify_push: a.notify_push,
+    event_on: !!a.event_start_at,
+    event_start_date: a.event_start_at ? bkkDateKey(a.event_start_at) : "",
+    event_end_date: a.event_end_at ? bkkDateKey(a.event_end_at) : "",
+    event_all_day: allDay,
+    event_start_time: a.event_start_at && !allDay ? bkkTimeHHMM(a.event_start_at) : "09:00",
+    event_end_time: a.event_end_at && !allDay ? bkkTimeHHMM(a.event_end_at) : "16:00",
+  };
+}
+
 
 function AnnouncementForm({
   initial,
+  recordId,
+  attachments = [],
   onSave,
   onCancel,
   isPending,
@@ -46,13 +78,18 @@ function AnnouncementForm({
   submitLabel,
 }: {
   initial: FormState;
+  /** set when editing: files attach to the announcement straight away */
+  recordId?: string;
+  attachments?: AttachmentDto[];
   onSave: (formData: FormData) => void;
   onCancel: () => void;
   isPending: boolean;
   error: string | null;
   submitLabel: string;
 }) {
+  const router = useRouter();
   const [form, setForm] = useState(initial);
+  const [uploading, setUploading] = useState(false);
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -62,6 +99,16 @@ function AnnouncementForm({
     fd.set("category", form.category);
     if (form.is_published) fd.set("is_published", "1");
     if (form.notify_push) fd.set("notify_push", "1");
+    if (form.event_on) {
+      fd.set("event_on", "1");
+      fd.set("event_start_date", form.event_start_date);
+      fd.set("event_end_date", form.event_end_date || form.event_start_date);
+      if (form.event_all_day) fd.set("event_all_day", "1");
+      fd.set("event_start_time", form.event_start_time);
+      fd.set("event_end_time", form.event_end_time);
+    }
+    // files picked before the announcement exists come back as hidden inputs (FileUploader)
+    for (const id of new FormData(e.currentTarget).getAll("attachmentIds")) fd.append("attachmentIds", String(id));
     onSave(fd);
   }
 
@@ -94,6 +141,77 @@ function AnnouncementForm({
           className="w-full resize-none rounded-xl border border-border bg-surface px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30" />
       </div>
 
+      {/* Calendar date */}
+      <div className="flex flex-col gap-2 rounded-xl border border-border bg-surface px-3 py-3">
+        <label className="flex items-center justify-between">
+          <span className="flex items-center gap-2 text-sm text-foreground">
+            <CalendarDays className="h-4 w-4 text-muted-foreground" /> ขึ้นปฏิทิน (มีวันที่จัด/วันที่มีผล)
+          </span>
+          <button type="button" onClick={() => setForm({ ...form, event_on: !form.event_on })}
+            className={`relative w-10 h-5 rounded-full transition-colors ${form.event_on ? "bg-primary" : "bg-gray-200"}`}>
+            <span className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${form.event_on ? "translate-x-5" : ""}`} />
+          </button>
+        </label>
+        {form.event_on && (
+          <div className="flex flex-col gap-2">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex flex-col gap-1">
+                <label className="text-xs text-muted-foreground">วันที่เริ่ม *</label>
+                <input type="date" value={form.event_start_date} required
+                  onChange={(e) => setForm({ ...form, event_start_date: e.target.value, event_end_date: form.event_end_date && form.event_end_date >= e.target.value ? form.event_end_date : e.target.value })}
+                  className="rounded-xl border border-border bg-white px-3 py-2 text-sm" />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-xs text-muted-foreground">วันที่สิ้นสุด</label>
+                <input type="date" value={form.event_end_date} min={form.event_start_date || undefined}
+                  onChange={(e) => setForm({ ...form, event_end_date: e.target.value })}
+                  className="rounded-xl border border-border bg-white px-3 py-2 text-sm" />
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-sm text-foreground">
+              <input type="checkbox" checked={form.event_all_day} onChange={(e) => setForm({ ...form, event_all_day: e.target.checked })} />
+              ทั้งวัน
+            </label>
+            {!form.event_all_day && (
+              <div className="grid grid-cols-2 gap-2">
+                <div className="flex flex-col gap-1">
+                  <label className="text-xs text-muted-foreground">เวลาเริ่ม</label>
+                  <input type="time" value={form.event_start_time} onChange={(e) => setForm({ ...form, event_start_time: e.target.value })}
+                    className="rounded-xl border border-border bg-white px-3 py-2 text-sm" />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-xs text-muted-foreground">เวลาสิ้นสุด</label>
+                  <input type="time" value={form.event_end_time} onChange={(e) => setForm({ ...form, event_end_time: e.target.value })}
+                    className="rounded-xl border border-border bg-white px-3 py-2 text-sm" />
+                </div>
+              </div>
+            )}
+            <p className="text-[11px] text-muted-foreground">ขึ้นปฏิทินองค์กร (และ Google Calendar) เมื่อเผยแพร่แล้วเท่านั้น</p>
+          </div>
+        )}
+      </div>
+
+      {/* Attachments: posters, QR codes, PDFs */}
+      <div className="flex flex-col gap-2">
+        <label className="flex items-center gap-1 text-xs text-muted-foreground"><Paperclip className="h-3.5 w-3.5" /> รูป / ไฟล์แนบ</label>
+        {recordId && (
+          <AttachmentList
+            items={attachments}
+            onRemove={async (id) => {
+              await removeFile(id);
+              router.refresh();
+            }}
+          />
+        )}
+        <FileUploader
+          module="announcement"
+          recordId={recordId ?? null}
+          label="แนบรูป/ไฟล์"
+          onUploaded={recordId ? () => router.refresh() : undefined}
+          onBusyChange={setUploading}
+        />
+      </div>
+
       {/* Toggles */}
       <div className="flex flex-col gap-2 rounded-xl border border-border bg-surface px-3 py-3">
         <label className="flex items-center justify-between">
@@ -121,8 +239,8 @@ function AnnouncementForm({
 
       {error && <p className="text-sm text-danger">{error}</p>}
 
-      <Button type="submit" disabled={isPending} className="w-full">
-        {isPending ? "กำลังบันทึก..." : submitLabel}
+      <Button type="submit" disabled={isPending || uploading} className="w-full">
+        {isPending ? "กำลังบันทึก..." : uploading ? "กำลังอัปโหลดไฟล์..." : submitLabel}
       </Button>
     </form>
   );
@@ -141,6 +259,7 @@ export function AnnouncementsAdminClient({ announcements }: { announcements: Adm
     startTransition(async () => {
       const res = await createAnnouncement(fd);
       if (res.error) { setError(res.error); return; }
+      if (res.warning) window.alert(res.warning);
       setMode("list");
       router.refresh();
     });
@@ -182,13 +301,9 @@ export function AnnouncementsAdminClient({ announcements }: { announcements: Adm
   if (mode === "edit" && editing) {
     return (
       <AnnouncementForm
-        initial={{
-          title: editing.title,
-          body: editing.body,
-          category: editing.category,
-          is_published: editing.is_published,
-          notify_push: editing.notify_push,
-        }}
+        initial={fromRow(editing)}
+        recordId={editing.id}
+        attachments={announcements.find((a) => a.id === editing.id)?.attachments ?? editing.attachments}
         onSave={handleUpdate}
         onCancel={() => { setMode("list"); setEditing(null); setError(null); }}
         isPending={isPending}
@@ -225,6 +340,16 @@ export function AnnouncementsAdminClient({ announcements }: { announcements: Adm
                 )}
               </div>
               <p className="text-sm font-semibold text-foreground line-clamp-2">{ann.title}</p>
+              {(ann.event_start_at || ann.attachments.length > 0) && (
+                <div className="flex flex-wrap gap-2 text-[11px] text-muted-foreground">
+                  {ann.event_start_at && (
+                    <span className="flex items-center gap-1"><CalendarDays className="h-3 w-3" /> {eventDateLabel(ann.event_start_at, ann.event_end_at, ann.event_all_day)}</span>
+                  )}
+                  {ann.attachments.length > 0 && (
+                    <span className="flex items-center gap-1"><Paperclip className="h-3 w-3" /> {ann.attachments.length} ไฟล์</span>
+                  )}
+                </div>
+              )}
               <p className="text-xs text-muted-foreground line-clamp-2">{ann.body}</p>
               <div className="flex items-center justify-between border-t border-border pt-2">
                 <span className="text-[11px] text-muted-foreground">

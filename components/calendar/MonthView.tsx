@@ -15,7 +15,7 @@ import {
   addMonths,
   subMonths,
 } from "date-fns";
-import { ChevronLeft, ChevronRight, Pencil, Printer, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Megaphone, Pencil, Printer, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
@@ -47,6 +47,7 @@ export type CalendarEventRow = {
 };
 
 const MANUAL_EVENT_TYPES = new Set<CalendarEventRow["type"]>(["holiday", "merit", "meeting", "activity"]);
+const SYNCED_SOURCES = new Set(["announcement", "driver_leave"]);
 const BOOKING_SOURCE_TAB: Record<string, "van" | "room" | "camera"> = {
   van: "van",
   room: "room",
@@ -60,6 +61,7 @@ const TYPE_DOT: Record<CalendarEventRow["type"], string> = {
   activity: "bg-success",
   leave: "bg-warning",
   booking: "bg-accent",
+  announcement: "bg-sky-500",
 };
 
 const TYPE_LABEL_TH: Record<CalendarEventRow["type"], string> = {
@@ -69,6 +71,7 @@ const TYPE_LABEL_TH: Record<CalendarEventRow["type"], string> = {
   activity: "กิจกรรม",
   leave: "ลา",
   booking: "การจอง",
+  announcement: "ประกาศ",
 };
 
 const WEEKDAYS_TH = ["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"];
@@ -231,7 +234,10 @@ export function MonthView({
             ) : (
               selectedEvents.map((ev) => {
                 const bookingTab = ev.source_module ? BOOKING_SOURCE_TAB[ev.source_module] : undefined;
-                const isManual = MANUAL_EVENT_TYPES.has(ev.type) && !bookingTab;
+                // Announcement dates and the van driver's leave are kept in sync by their own
+                // module — edit them there, not here (an edit here would be overwritten).
+                const isManual =
+                  MANUAL_EVENT_TYPES.has(ev.type) && !bookingTab && !SYNCED_SOURCES.has(ev.source_module ?? "");
                 return (
                   <div key={ev.id} className="flex items-start gap-3 rounded-xl border border-border bg-surface px-3 py-3 text-sm">
                     <span className={cn("mt-1 h-2.5 w-2.5 shrink-0 rounded-full", TYPE_DOT[ev.type])} />
@@ -253,6 +259,29 @@ export function MonthView({
                             <a href={`/print/${ev.source_module}/${ev.source_id}`} target="_blank" rel="noopener noreferrer">
                               <Printer className="h-3.5 w-3.5" /> {ev.source_module === "van" ? "พิมพ์ใบจองรถ" : "พิมพ์ใบจองห้อง"}
                             </a>
+                          </Button>
+                        </div>
+                      )}
+                      {ev.source_module === "announcement" && ev.source_id && (
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          <Button asChild type="button" variant="outline" size="sm" className="gap-1 text-xs">
+                            <Link href={`/announcements/${ev.source_id}`}>
+                              <Megaphone className="h-3.5 w-3.5" /> อ่านประกาศ
+                            </Link>
+                          </Button>
+                          {canManage && (
+                            <Button asChild type="button" variant="ghost" size="sm" className="gap-1 text-xs">
+                              <Link href="/admin/announcements">
+                                <Pencil className="h-3.5 w-3.5" /> แก้ไขที่หน้าประกาศ / ข่าวสาร
+                              </Link>
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                      {ev.source_module === "driver_leave" && (
+                        <div className="mt-2">
+                          <Button asChild type="button" variant="outline" size="sm" className="gap-1 text-xs">
+                            <Link href="/booking?tab=van">ดูการจองรถตู้</Link>
                           </Button>
                         </div>
                       )}

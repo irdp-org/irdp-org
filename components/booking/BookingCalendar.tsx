@@ -37,7 +37,8 @@ import { deleteVanBooking, deleteRoomBooking, deleteCameraBooking } from "@/app/
 
 export type BookingEvent = {
   id: string;
-  type: "van" | "room" | "camera";
+  /** driver_leave = the van driver's leave (read-only; van can't be booked then) */
+  type: "van" | "room" | "camera" | "driver_leave";
   title: string;
   sub: string;
   start_at: string;
@@ -100,11 +101,11 @@ export function BookingCalendar({ events, vehicleId, employees, rooms, currentEm
   // Captured once per mount (render must stay pure); fine for a "has it ended" check.
   const [nowMs] = useState(() => Date.now());
   const canEditEvent = (ev: BookingEvent) =>
-    canEdit || (ev.requester_id === currentEmployeeId && ev.status === "booked");
+    ev.type !== "driver_leave" && (canEdit || (ev.requester_id === currentEmployeeId && ev.status === "booked"));
   // Owners may delete their own booking until it has ended (past ones stay as
   // history); hr/admin may delete anything. The server enforces the same rule.
   const canDeleteEvent = (ev: BookingEvent) =>
-    canEdit || (ev.requester_id === currentEmployeeId && new Date(ev.end_at).getTime() > nowMs);
+    ev.type !== "driver_leave" && (canEdit || (ev.requester_id === currentEmployeeId && new Date(ev.end_at).getTime() > nowMs));
 
   function handleDelete(ev: BookingEvent) {
     setDeleteError(null);
@@ -167,6 +168,7 @@ export function BookingCalendar({ events, vehicleId, employees, rooms, currentEm
         <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-primary" /> รถตู้</span>
         <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-success" /> ห้องประชุม</span>
         <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-accent" /> กล้อง</span>
+        <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-danger" /> คนขับลา</span>
       </div>
 
       <div className="grid grid-cols-7 gap-1 text-center text-xs text-muted-foreground">
@@ -182,6 +184,7 @@ export function BookingCalendar({ events, vehicleId, employees, rooms, currentEm
           const vanCount = dayEvents.filter((e) => e.type === "van").length;
           const roomCount = dayEvents.filter((e) => e.type === "room").length;
           const cameraCount = dayEvents.filter((e) => e.type === "camera").length;
+          const driverOff = dayEvents.some((e) => e.type === "driver_leave");
           return (
             <button
               key={key}
@@ -196,6 +199,9 @@ export function BookingCalendar({ events, vehicleId, employees, rooms, currentEm
             >
               <span className={cn(inMonth ? "text-foreground" : "text-muted-foreground")}>{format(day, "d")}</span>
               <div className="flex flex-wrap justify-center gap-0.5">
+                {driverOff && (
+                  <span className="rounded bg-danger/15 px-1 text-[10px] font-medium text-danger" title="คนขับรถลา — งดจองรถตู้">🚫🚐</span>
+                )}
                 {vanCount > 0 && (
                   <span className="rounded bg-primary/15 px-1 text-[10px] font-medium text-primary">🚐{vanCount}</span>
                 )}
@@ -225,10 +231,12 @@ export function BookingCalendar({ events, vehicleId, employees, rooms, currentEm
                 <div
                   className={cn(
                     "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg",
-                    ev.type === "van" ? "bg-primary/10" : ev.type === "room" ? "bg-success/10" : "bg-accent/10"
+                    ev.type === "driver_leave" ? "bg-danger/10" : ev.type === "van" ? "bg-primary/10" : ev.type === "room" ? "bg-success/10" : "bg-accent/10"
                   )}
                 >
-                  {ev.type === "van" ? (
+                  {ev.type === "driver_leave" ? (
+                    <Bus className="h-4 w-4 text-danger" />
+                  ) : ev.type === "van" ? (
                     <Bus className="h-4 w-4 text-primary" />
                   ) : ev.type === "room" ? (
                     <DoorOpen className="h-4 w-4 text-success" />
@@ -239,12 +247,12 @@ export function BookingCalendar({ events, vehicleId, employees, rooms, currentEm
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <p className="font-medium text-foreground">{ev.title}</p>
                   <p className="text-xs text-muted-foreground">
-                    {ev.sub} · {timeLabel(ev.start_at)}–{timeLabel(ev.end_at)}
+                    {ev.type === "driver_leave" ? ev.sub : `${ev.sub} · ${timeLabel(ev.start_at)}–${timeLabel(ev.end_at)}`}
                   </p>
-                  <p className="text-xs">
+                  {ev.type !== "driver_leave" && <p className="text-xs">
                     <span className="font-medium text-foreground">โดย {ev.requester}</span>
                     {ev.status === "cancelled" && <span className="text-muted-foreground"> · (ประวัติ/ยกเลิก)</span>}
-                  </p>
+                  </p>}
                   {ev.detailLines && ev.detailLines.length > 0 && (
                     <div className="mt-1 flex flex-col gap-0.5 border-t border-border pt-1.5">
                       {ev.detailLines.map((d, i) => (
