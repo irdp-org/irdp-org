@@ -168,7 +168,7 @@ export function DirectoryClient({ employees, meId, initialId }: { employees: Dir
   return (
     <div className="flex flex-col gap-4 px-4 pb-8 md:px-6">
       {missingMyLine && (
-        <Link href="/profile" className="flex items-center justify-between gap-2 rounded-xl border border-[#06C755]/40 bg-[#06C755]/10 px-3 py-2 text-sm">
+        <Link href="/profile?line=1#line" className="flex items-center justify-between gap-2 rounded-xl border border-[#06C755]/40 bg-[#06C755]/10 px-3 py-2 text-sm">
           <span>ใส่ LINE ของคุณ ให้เพื่อนร่วมงานกดทักได้</span>
           <span className="shrink-0 text-primary">ใส่เลย →</span>
         </Link>
