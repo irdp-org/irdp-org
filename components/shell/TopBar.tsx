@@ -5,8 +5,6 @@ import { SignOutButton } from "./SignOutButton";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { getSignedAvatarUrl } from "@/lib/storage";
 import type { Employee } from "@/lib/auth";
-import { PresenceMenu } from "@/components/presence/PresenceMenu";
-import { loadPresenceMap } from "@/lib/presence";
 
 function initialsOf(fullName: string) {
   return fullName
@@ -19,10 +17,7 @@ function initialsOf(fullName: string) {
 }
 
 export async function TopBar({ employee }: { employee: Employee }) {
-  const [avatarUrl, presence] = await Promise.all([
-    getSignedAvatarUrl(employee.avatar_url),
-    loadPresenceMap([employee.id]).then((m) => m.get(employee.id) ?? null),
-  ]);
+  const avatarUrl = await getSignedAvatarUrl(employee.avatar_url);
 
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur-sm">
@@ -33,17 +28,13 @@ export async function TopBar({ employee }: { employee: Employee }) {
         </Link>
         <div className="flex items-center gap-2">
           <NotificationBell />
-          <PresenceMenu
-            status={presence?.status ?? null}
-            note={presence?.note ?? null}
-            autoLabel={presence?.status ? null : presence?.label ?? null}
-            avatar={
-              <Avatar>
-                {avatarUrl && <AvatarImage src={avatarUrl} alt={employee.full_name} />}
-                <AvatarFallback>{initialsOf(employee.full_name)}</AvatarFallback>
-              </Avatar>
-            }
-          />
+          <Link href="/profile" aria-label="โปรไฟล์ของฉัน" className="relative rounded-full">
+            <Avatar>
+              {avatarUrl && <AvatarImage src={avatarUrl} alt={employee.full_name} />}
+              <AvatarFallback>{initialsOf(employee.full_name)}</AvatarFallback>
+            </Avatar>
+            <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-background bg-success" />
+          </Link>
           <SignOutButton />
         </div>
       </div>

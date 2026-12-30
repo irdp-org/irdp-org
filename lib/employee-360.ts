@@ -6,7 +6,7 @@ import { LEAVE_LABELS_TH } from "@/lib/leave";
 import { FIELD_TYPE_LABELS_TH } from "@/lib/ot";
 import { OPEN_STATUSES } from "@/lib/tasks";
 import { ONLINE_WINDOW_MS } from "@/lib/presence";
-import type { EducationEntry, LeaveCodeT, PresenceStatusT, RoleT, EmployeeStatusT, TrainingHistoryEntry, WorkHistoryEntry } from "@/lib/database.types";
+import type { EducationEntry, LeaveCodeT, RoleT, EmployeeStatusT, TrainingHistoryEntry, WorkHistoryEntry } from "@/lib/database.types";
 
 /**
  * Everything the per-employee dashboard (/admin/employees/[id]) shows, pulled
@@ -56,7 +56,7 @@ export type Employee360 = {
     ageYears: number | null;
   };
   account: { linked: boolean; firstLoginAt: string | null; lastSignInAt: string | null };
-  presence: { lastSeenAt: string | null; status: PresenceStatusT | null; note: string | null; statusUntil: string | null };
+  presence: { lastSeenAt: string | null };
   tenure: { years: number; months: number } | null;
   today: string | null;
   lastEdit: { at: string; byName: string } | null;
@@ -348,9 +348,6 @@ export async function loadEmployee360(employeeId: string, year: number): Promise
     account: { linked: !!emp.user_id, firstLoginAt: authUser?.created_at ?? null, lastSignInAt: authUser?.last_sign_in_at ?? null },
     presence: {
       lastSeenAt: presence?.last_seen_at ?? null,
-      status: presence?.status_until && presence.status_until < new Date().toISOString() ? null : presence?.status ?? null,
-      note: presence?.status_until && presence.status_until < new Date().toISOString() ? null : presence?.note ?? null,
-      statusUntil: presence?.status_until ?? null,
     },
     tenure: tenureOf(emp.hire_date),
     today,

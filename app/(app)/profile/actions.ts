@@ -5,6 +5,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee } from "@/lib/auth";
+import { parseLineContact } from "@/lib/line";
 
 const EXT_TO_MIME: Record<string, string> = {
   jpg: "image/jpeg",
@@ -203,4 +204,19 @@ export async function updateSignature(formData: FormData) {
 
   revalidatePath("/profile");
   return { ok: true, url: signatureUrl };
+}
+
+/** The person's own LINE link or ID, shown as a button in the directory. Empty clears it. */
+export async function updateLineContact(value: string): Promise<{ error?: string }> {
+  const employee = await getCurrentEmployee();
+  if (!employee) return { error: "unauthorized" };
+  const raw = String(value ?? "").trim().slice(0, 300);
+  const stored = raw ? parseLineContact(raw) : null;
+  if (raw && !stored) return { error: "ใส่ลิงก์จาก LINE (https://line.me/…) หรือ LINE ID" };
+  // Service role, limited to this column of the caller's own row (the 0073 guard blocks it from the client).
+  const { error } = await createAdminClient().from("employees").update({ line_contact: stored }).eq("id", employee.id);
+  if (error) return { error: "บันทึกไม่สำเร็จ" };
+  revalidatePath("/profile");
+  revalidatePath("/directory");
+  return {};
 }

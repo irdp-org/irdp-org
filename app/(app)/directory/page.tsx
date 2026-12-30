@@ -5,15 +5,17 @@ import { DirectoryClient, type DirectoryEmployee } from "@/components/directory/
 import type { EducationEntry } from "@/lib/database.types";
 import { getCurrentEmployee } from "@/lib/auth";
 import { loadPresenceMap } from "@/lib/presence";
+import { lineHref } from "@/lib/line";
 
 // Presence (online / last used / today's status) has to be fresh.
 export const dynamic = "force-dynamic";
 
-export default async function DirectoryPage() {
+export default async function DirectoryPage({ searchParams }: { searchParams: Promise<{ person?: string }> }) {
+  const { person } = await searchParams;
   const admin = createAdminClient();
   const viewer = await getCurrentEmployee();
 
-  const [{ data: employees }, { data: depts }, presence] = await Promise.all([
+  const [{ data: employees }, { data: depts }, presence, { data: lines }] = await Promise.all([
     admin
       .from("employees")
       .select(
@@ -23,7 +25,10 @@ export default async function DirectoryPage() {
       .order("employee_code", { nullsFirst: false }),
     admin.from("departments").select("id, name").order("name"),
     loadPresenceMap(),
+    // Asked separately so the directory still loads if the column isn't there yet (SQL 0084).
+    admin.from("employees").select("id, line_contact").not("line_contact", "is", null),
   ]);
+  const lineById = new Map((lines ?? []).map((l) => [l.id, l.line_contact]));
 
   // Who may open someone's employee dashboard (see /admin/employees/[id]).
   const canOpenDashboard = (deptId: string | null) =>
@@ -52,15 +57,16 @@ export default async function DirectoryPage() {
     avatarSrc: getAvatarUrl(e.avatar_url),
     presence: (() => {
       const p = presence.get(e.id);
-      return { online: p?.online ?? false, lastSeenText: p?.lastSeenText ?? null, label: p?.label ?? null };
+      return { online: p?.online ?? false, lastSeenText: p?.lastSeenText ?? null, kind: p?.kind ?? null, label: p?.label ?? null };
     })(),
+    lineHref: lineHref(lineById.get(e.id)),
     dashboardHref: canOpenDashboard(e.department_id) ? `/admin/employees/${e.id}` : null,
   }));
 
   return (
     <div>
       <PageHeader title="สมุดรายชื่อ" description={`พนักงาน ${rows.length} คน`} />
-      <DirectoryClient employees={rows} />
+      <DirectoryClient key={person ?? ""} employees={rows} meId={viewer?.id ?? null} initialId={person ?? null} />
     </div>
   );
 }

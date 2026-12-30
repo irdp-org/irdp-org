@@ -2,10 +2,11 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
-import { Search, Phone, Mail, Cake, PhoneCall, CalendarDays, GraduationCap, BadgeCheck, LayoutDashboard } from "lucide-react";
+import { Search, Phone, Mail, Cake, PhoneCall, CalendarDays, GraduationCap, BadgeCheck, LayoutDashboard, MessageCircle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { EducationEntry } from "@/lib/database.types";
+import type { AwayKind } from "@/lib/presence";
 
 export type DirectoryEmployee = {
   id: string;
@@ -24,7 +25,9 @@ export type DirectoryEmployee = {
   hire_date: string | null;
   education: EducationEntry[];
   avatarSrc: string | null;
-  presence: { online: boolean; lastSeenText: string | null; label: string | null };
+  presence: { online: boolean; lastSeenText: string | null; kind: AwayKind | null; label: string | null };
+  /** Opens this person in LINE; null until they add it on their profile. */
+  lineHref: string | null;
   /** Set only when the viewer may open this person's employee dashboard. */
   dashboardHref: string | null;
 };
@@ -36,6 +39,57 @@ const ROLE_LABELS_TH: Record<string, string> = {
   admin: "แอดมิน",
   employee: "พนักงาน",
 };
+
+const AWAY_CHIP: Record<AwayKind, string> = { leave: "bg-danger/10 text-danger", offsite: "bg-amber-100 text-amber-700", wfh: "bg-blue-100 text-blue-700" };
+const AWAY_DOT: Record<AwayKind, string> = { leave: "bg-danger", offsite: "bg-amber-500", wfh: "bg-blue-500" };
+
+/** Green while using the system; otherwise the colour of today's leave / field request. */
+const dotOf = (p: DirectoryEmployee["presence"]) => (p.online ? "bg-success" : p.kind ? AWAY_DOT[p.kind] : null);
+
+function Status({ presence, className }: { presence: DirectoryEmployee["presence"]; className: string }) {
+  if (!presence.label && !presence.lastSeenText) return null;
+  return (
+    <p className={`flex min-w-0 items-center gap-1.5 ${className}`}>
+      {presence.kind && <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium ${AWAY_CHIP[presence.kind]}`}>{presence.label}</span>}
+      {presence.lastSeenText && <span className={`truncate ${presence.online ? "text-success" : "text-muted-foreground"}`}>{presence.lastSeenText}</span>}
+    </p>
+  );
+}
+
+/** One tap to call, open LINE or write an e-mail. */
+function Contacts({ emp, className }: { emp: DirectoryEmployee; className: string }) {
+  // A field can hold two numbers or an extension: dial the first one.
+  const phone = emp.phone?.split(/[,/]|ต่อ/)[0].replace(/[^\d+]/g, "");
+  const items = [
+    { key: "tel", label: "โทร", icon: Phone, href: phone ? `tel:${phone}` : null, on: "bg-primary text-primary-foreground" },
+    { key: "line", label: "LINE", icon: MessageCircle, href: emp.lineHref, on: "bg-[#06C755] text-white" },
+    { key: "mail", label: "อีเมล", icon: Mail, href: emp.email ? `mailto:${emp.email}` : null, on: "border border-border bg-background text-foreground" },
+  ];
+  const base = "flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-medium";
+  return (
+    <div className={`grid grid-cols-3 gap-1.5 ${className}`}>
+      {items.map((i) =>
+        i.href ? (
+          <a
+            key={i.key}
+            href={i.href}
+            aria-label={`${i.label} ${emp.full_name}`}
+            {...(i.key === "line" ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+            className={`${base} ${i.on} active:scale-95`}
+          >
+            <i.icon className="h-4 w-4" />
+            {i.label}
+          </a>
+        ) : (
+          <span key={i.key} aria-disabled="true" title={`ยังไม่มี${i.label}`} className={`${base} bg-muted text-muted-foreground/50`}>
+            <i.icon className="h-4 w-4" />
+            {i.label}
+          </span>
+        )
+      )}
+    </div>
+  );
+}
 
 const DEPT_TABS = ["ทั้งหมด", "ผู้บริหาร", "ประเมินผล", "วิจัยและพัฒนา", "ฝึกอบรม", "ธุรการ", "สำนักกรรมการผู้จัดการ"];
 
@@ -73,10 +127,11 @@ function tenureDisplay(hireDate: string | null): string {
   return parts.join(" ");
 }
 
-export function DirectoryClient({ employees }: { employees: DirectoryEmployee[] }) {
+export function DirectoryClient({ employees, meId, initialId }: { employees: DirectoryEmployee[]; meId: string | null; initialId: string | null }) {
   const [search, setSearch] = useState("");
   const [deptTab, setDeptTab] = useState("ทั้งหมด");
-  const [selected, setSelected] = useState<DirectoryEmployee | null>(null);
+  const [selected, setSelected] = useState<DirectoryEmployee | null>(() => employees.find((e) => e.id === initialId) ?? null);
+  const missingMyLine = employees.some((e) => e.id === meId && !e.lineHref);
 
   const deptCounts = useMemo(() => {
     const counts: Record<string, number> = { "ทั้งหมด": employees.length };
@@ -112,6 +167,13 @@ export function DirectoryClient({ employees }: { employees: DirectoryEmployee[] 
 
   return (
     <div className="flex flex-col gap-4 px-4 pb-8 md:px-6">
+      {missingMyLine && (
+        <Link href="/profile" className="flex items-center justify-between gap-2 rounded-xl border border-[#06C755]/40 bg-[#06C755]/10 px-3 py-2 text-sm">
+          <span>ใส่ LINE ของคุณ ให้เพื่อนร่วมงานกดทักได้</span>
+          <span className="shrink-0 text-primary">ใส่เลย →</span>
+        </Link>
+      )}
+
       {/* Search */}
       <div className="relative">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -147,18 +209,17 @@ export function DirectoryClient({ employees }: { employees: DirectoryEmployee[] 
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
           {filtered.map((emp) => (
-            <button
-              type="button"
+            <div
               key={emp.id}
-              onClick={() => setSelected(emp)}
               className={
                 emp.role === "exec"
-                  ? "flex flex-col overflow-hidden rounded-2xl border-2 border-orange-500 bg-orange-50 text-left shadow-md ring-1 ring-orange-300 transition-transform active:scale-[0.98]"
+                  ? "flex min-w-0 flex-col overflow-hidden rounded-2xl border-2 border-orange-500 bg-orange-50 shadow-md ring-1 ring-orange-300"
                   : emp.role === "dept_head"
-                  ? "flex flex-col overflow-hidden rounded-2xl border-2 border-primary bg-primary/5 text-left shadow-md ring-1 ring-primary/20 transition-transform active:scale-[0.98]"
-                  : "flex flex-col overflow-hidden rounded-2xl border border-border bg-surface text-left shadow-sm transition-transform active:scale-[0.98]"
+                  ? "flex min-w-0 flex-col overflow-hidden rounded-2xl border-2 border-primary bg-primary/5 shadow-md ring-1 ring-primary/20"
+                  : "flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-sm"
               }
             >
+              <button type="button" onClick={() => setSelected(emp)} className="flex flex-1 flex-col text-left transition-transform active:scale-[0.98]">
               {/* Large photo */}
               <div className="relative aspect-square w-full bg-muted">
                 {emp.avatarSrc ? (
@@ -185,8 +246,8 @@ export function DirectoryClient({ employees }: { employees: DirectoryEmployee[] 
                     หัวหน้าฝ่าย
                   </span>
                 )}
-                {emp.presence.online && (
-                  <span className="absolute right-2 top-2 h-3.5 w-3.5 rounded-full border-2 border-white bg-success" title="ออนไลน์" />
+                {dotOf(emp.presence) && (
+                  <span className={`absolute right-2 top-2 h-3.5 w-3.5 rounded-full border-2 border-white ${dotOf(emp.presence)}`} title={emp.presence.label ?? "ออนไลน์"} />
                 )}
               </div>
 
@@ -200,11 +261,7 @@ export function DirectoryClient({ employees }: { employees: DirectoryEmployee[] 
                     </span>
                   )}
                 </p>
-                {(emp.presence.label || emp.presence.lastSeenText) && (
-                  <p className={`truncate text-xs ${emp.presence.online ? "text-success" : "text-muted-foreground"}`}>
-                    {[emp.presence.label, emp.presence.lastSeenText].filter(Boolean).join(" · ")}
-                  </p>
-                )}
+                <Status presence={emp.presence} className="text-xs" />
                 {emp.position && (
                   <p className="truncate text-xs text-muted-foreground">{emp.position}</p>
                 )}
@@ -217,20 +274,10 @@ export function DirectoryClient({ employees }: { employees: DirectoryEmployee[] 
                     {birthdayDisplay(emp.birthdate)}
                   </p>
                 )}
-                {emp.phone && (
-                  <p className="flex items-center gap-1 text-xs text-primary">
-                    <Phone className="h-3 w-3 shrink-0" />
-                    {emp.phone}
-                  </p>
-                )}
-                {emp.email && (
-                  <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                    <Mail className="h-3 w-3 shrink-0" />
-                    <span className="truncate">{emp.email}</span>
-                  </p>
-                )}
               </div>
-            </button>
+              </button>
+              <Contacts emp={emp} className="px-2 pb-2" />
+            </div>
           ))}
         </div>
       )}
@@ -245,7 +292,7 @@ export function DirectoryClient({ employees }: { employees: DirectoryEmployee[] 
               </DialogHeader>
               <div className="flex flex-col gap-4">
                 {/* Large photo */}
-                <div className="relative aspect-square w-full overflow-hidden rounded-2xl bg-muted">
+                <div className="relative mx-auto aspect-square w-44 overflow-hidden rounded-2xl bg-muted">
                   {selected.avatarSrc ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
@@ -271,12 +318,7 @@ export function DirectoryClient({ employees }: { employees: DirectoryEmployee[] 
                     )}
                   </p>
                   {selected.position && <p className="text-sm text-muted-foreground">{selected.position}</p>}
-                  {(selected.presence.label || selected.presence.lastSeenText) && (
-                    <p className={`flex items-center gap-1.5 text-sm ${selected.presence.online ? "text-success" : "text-muted-foreground"}`}>
-                      <span className={`h-2 w-2 rounded-full ${selected.presence.online ? "bg-success" : "bg-muted-foreground/40"}`} />
-                      {[selected.presence.label, selected.presence.lastSeenText].filter(Boolean).join(" · ")}
-                    </p>
-                  )}
+                  <Status presence={selected.presence} className="text-sm" />
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
                     {selected.department_name && (
                       <span className="rounded-full bg-surface border border-border px-2 py-0.5 text-xs text-foreground">
@@ -300,6 +342,8 @@ export function DirectoryClient({ employees }: { employees: DirectoryEmployee[] 
                     )}
                   </div>
                 </div>
+
+                <Contacts emp={selected} className="" />
 
                 {/* Contact */}
                 <div className="flex flex-col gap-2 rounded-xl border border-border bg-surface p-3 text-sm">

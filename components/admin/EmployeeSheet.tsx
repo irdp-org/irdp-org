@@ -215,6 +215,11 @@ export function EmployeeSheet({
             <Input name="deskPhone" placeholder="เช่น 02-XXX-XXXX ต่อ 101" defaultValue={existing?.desk_phone ?? ""} />
           </div>
 
+          <div className="flex flex-col gap-1.5">
+            <Label>LINE (ลิงก์ หรือ ID)</Label>
+            <Input name="lineContact" autoCapitalize="none" autoCorrect="off" placeholder="https://line.me/ti/p/… หรือ LINE ID" defaultValue={existing?.line_contact ?? ""} />
+          </div>
+
           <div className="flex flex-col gap-3 rounded-xl border border-border p-3">
             <p className="text-xs font-medium text-muted-foreground">อุปกรณ์และสิทธิ์</p>
             <div className="grid grid-cols-2 gap-3">

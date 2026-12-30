@@ -1,5 +1,6 @@
 "use server";
 
+import { parseLineContact } from "@/lib/line";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
@@ -56,6 +57,7 @@ const employeeSchema = z.object({
   hireDate: z.string().optional(),
   phone: z.string().optional(),
   deskPhone: z.string().optional(),
+  lineContact: z.string().optional(),
   printerCode: z.string().optional(),
   lockerNo: z.string().optional(),
   contractSickDays: z.string().optional(),
@@ -93,6 +95,7 @@ function parseForm(formData: FormData) {
     hireDate: formData.get("hireDate") || undefined,
     phone: formData.get("phone") || undefined,
     deskPhone: formData.get("deskPhone") || undefined,
+    lineContact: formData.get("lineContact") ?? undefined,
     printerCode: formData.get("printerCode") || undefined,
     lockerNo: formData.get("lockerNo") ?? undefined,
     contractSickDays: formData.get("contractSickDays") || undefined,
@@ -105,6 +108,16 @@ function parseForm(formData: FormData) {
     workHistory,
     trainingHistory,
   });
+}
+
+/** Saved apart from the rest so the employee form still works if the column is missing. */
+async function saveLine(id: string, value: string | undefined): Promise<string | null> {
+  if (value === undefined) return null;
+  const raw = value.trim();
+  const stored = raw ? parseLineContact(raw) : null;
+  if (raw && !stored) return "ช่อง LINE ต้องเป็นลิงก์ https://line.me/… หรือ LINE ID";
+  const { error } = await createAdminClient().from("employees").update({ line_contact: stored }).eq("id", id);
+  return error ? "บันทึก LINE ไม่สำเร็จ" : null;
 }
 
 async function uploadAvatarFor(
@@ -228,6 +241,9 @@ export async function createEmployee(formData: FormData) {
     if (up.path) await supabase.from("employees").update({ avatar_url: up.path }).eq("id", row.id);
   }
 
+  const lineError = await saveLine(row.id, parsed.data.lineContact);
+  if (lineError) return { error: `บันทึกพนักงานแล้ว แต่${lineError}` };
+
   const locker = await syncLocker(row.id, parsed.data.lockerNo, employee.id);
   if (locker.error) return { error: `บันทึกพนักงานแล้ว แต่${locker.error}` };
 
@@ -287,6 +303,9 @@ export async function updateEmployee(id: string, formData: FormData) {
     .eq("id", id);
 
   if (error) return { error: error.message.includes("duplicate") ? "อีเมลนี้มีพนักงานคนอื่นใช้อยู่แล้ว" : error.message };
+
+  const lineError = await saveLine(id, parsed.data.lineContact);
+  if (lineError) return { error: `บันทึกพนักงานแล้ว แต่${lineError}` };
 
   const locker = await syncLocker(id, parsed.data.lockerNo, employee.id);
   if (locker.error) return { error: locker.error };

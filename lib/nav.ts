@@ -22,7 +22,7 @@ import {
   FileSignature,
   FolderCheck,
   ListTodo,
-  Lightbulb,
+  Lightbulb, KeyRound,
   type LucideIcon,
 } from "lucide-react";
 import type { RoleT } from "@/lib/database.types";
@@ -54,6 +54,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/directory", label: "สมุดรายชื่อ", icon: BookUser, group: "ทั่วไป" },
   { href: "/org", label: "ข้อมูลองค์กร", icon: Building2, group: "ทั่วไป" },
   { href: "/knowledge", label: "คลังความรู้", icon: Lightbulb, group: "ทั่วไป" },
+  { href: "/vault", label: "ตู้เซฟ", icon: KeyRound, group: "ทั่วไป" },
 
   // เวลาและการลา
   { href: "/worklog", label: "บันทึกเวลาทำงาน", icon: Clock, group: "เวลาและการลา" },

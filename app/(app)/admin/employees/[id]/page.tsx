@@ -2,6 +2,9 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { AdminVault } from "@/components/vault/AdminVault";
+import { openShared } from "@/lib/vault-server";
+import { cleanEntry } from "@/lib/vault-shared";
 import { getCurrentEmployee } from "@/lib/auth";
 import { loadEmployee360, logProfileView } from "@/lib/employee-360";
 import { Employee360Tabs } from "@/components/admin/employee360/Employee360Tabs";
@@ -53,6 +56,13 @@ export default async function EmployeeDashboardPage({
   const data = await loadEmployee360(id, year);
   if (!data) notFound();
 
+  // Admin only, and only what the owner left visible. Names here; a password needs a logged reveal.
+  const { data: shared } = viewer.role === "admin" ? await admin.from("vault_items").select("id, data").eq("employee_id", id).eq("admin_visible", true).order("created_at") : { data: null };
+  const vault = (shared ?? []).map((i) => {
+    const plain = openShared(i.data);
+    return { id: i.id, label: plain ? cleanEntry(JSON.parse(plain)).label : "(เปิดไม่ได้)" };
+  });
+
   // PDPA trail: who opened whose dashboard.
   await logProfileView(viewer.id, id);
 
@@ -83,6 +93,7 @@ export default async function EmployeeDashboardPage({
       )}
       <Employee360Header data={data} showAssets={full} editHref={full ? `/admin/employees?edit=${id}` : null} />
       <Employee360Kpis data={data} showAssets={full} />
+      {vault.length > 0 && <AdminVault items={vault} />}
       <Employee360Tabs
         tabs={tabs}
         panels={panels}

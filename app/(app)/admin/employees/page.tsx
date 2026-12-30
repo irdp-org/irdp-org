@@ -13,7 +13,7 @@ export default async function EmployeesAdminPage({ searchParams }: { searchParam
   if (!employee || !canEdit(employee.role)) redirect("/");
 
   const supabase = await createClient();
-  const [{ data: employees }, { data: departments }, { data: lockers }] = await Promise.all([
+  const [{ data: employees }, { data: departments }, { data: lockers }, { data: lines }] = await Promise.all([
     supabase
       .from("employees")
       .select(
@@ -22,13 +22,16 @@ export default async function EmployeesAdminPage({ searchParams }: { searchParam
       .order("full_name"),
     supabase.from("departments").select("id, name").order("name"),
     createAdminClient().from("assets").select("asset_tag, current_holder_id").eq("category", "locker_key").not("current_holder_id", "is", null),
+    createAdminClient().from("employees").select("id, line_contact").not("line_contact", "is", null),
   ]);
+  const lineByEmployee = new Map((lines ?? []).map((l) => [l.id, l.line_contact]));
   const lockerByEmployee = new Map((lockers ?? []).map((l) => [l.current_holder_id!, (l.asset_tag ?? "").replace(/^LK-/, "")]));
 
   const employeeRows: EmployeeRow[] = (employees ?? []).map((e) => ({
     ...e,
     avatarUrl: getAvatarUrl(e.avatar_url),
     locker_no: lockerByEmployee.get(e.id) ?? null,
+    line_contact: lineByEmployee.get(e.id) ?? null,
   }));
 
   return (

@@ -41,6 +41,7 @@ export type EmployeeRow = {
   avatarUrl?: string | null;
   address?: string | null;
   desk_phone?: string | null;
+  line_contact?: string | null;
   printer_code?: string | null;
   contract_sick_days?: number | null;
   contract_personal_days?: number | null;

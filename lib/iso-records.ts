@@ -21,6 +21,7 @@ const ISO_DRIVE_IDS: Record<string, string> = {
 };
 
 export const ISO_DRIVE_NAMES = Object.keys(ISO_DRIVE_IDS);
+export const ISO_DRIVES = Object.entries(ISO_DRIVE_IDS).map(([name, id]) => ({ id, name }));
 export const RECORD_RULES: RecordRule[] = (rulesFile.rules as RawRule[]).map(buildRule);
 
 export async function ruleSettings(): Promise<RuleSetting[]> {

@@ -12,7 +12,6 @@ import { statusLabel as taskStatusLabel } from "@/lib/tasks";
 import { roleLabelTh } from "@/lib/rbac";
 import { assetCategoryLabel } from "@/lib/asset-categories";
 import { isOnline, type Employee360, type TimelineIcon } from "@/lib/employee-360";
-import { presenceLabel } from "@/lib/presence-options";
 
 // ---------------------------------------------------------------------------
 // small building blocks
@@ -106,7 +105,6 @@ export function Employee360Header({ data, showAssets, editHref }: { data: Employ
     data.tenure ? `ทำงานมา ${data.tenure.years > 0 ? `${data.tenure.years} ปี ` : ""}${data.tenure.months} เดือน` : "ไม่ระบุวันเริ่มงาน",
     data.presence.lastSeenAt ? (online ? "ออนไลน์อยู่" : `ใช้งานล่าสุด ${timeAgoTh(data.presence.lastSeenAt)}`) : null,
     data.today ? `วันนี้: ${data.today}` : null,
-    data.presence.status ? presenceLabel(data.presence.status) + (data.presence.note ? ` · ${data.presence.note}` : "") : null,
   ].filter(Boolean);
 
   return (

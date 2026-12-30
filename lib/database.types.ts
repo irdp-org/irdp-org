@@ -128,6 +128,7 @@ export interface Database {
           education: EducationEntry[];
           work_history: WorkHistoryEntry[];
           training_history: TrainingHistoryEntry[];
+          line_contact: string | null;
           printer_code: string | null;
           contract_sick_days: number | null;
           contract_personal_days: number | null;
@@ -158,6 +159,7 @@ export interface Database {
           work_history?: WorkHistoryEntry[];
           training_history?: TrainingHistoryEntry[];
           printer_code?: string | null;
+          line_contact?: string | null;
         }
       >;
       // 0073 — online status, kept apart from employees so heartbeats don't
@@ -511,6 +513,10 @@ export interface Database {
         updated_by: string | null;
         updated_at: string;
       }>;
+      // 0085_vault.sql — employees' password safe; data is always ciphertext.
+      vault_keys: TableShape<{ employee_id: string; salt: string; iterations: number; verifier: string; created_at: string }>;
+      vault_items: TableShape<{ id: string; employee_id: string; admin_visible: boolean; data: string; created_at: string; updated_at: string }>;
+      vault_views: TableShape<{ id: number; item_id: string; owner_id: string; viewer_id: string; viewed_at: string }>;
       // 0078_file_attachments.sql — one register for every file attached from the web
       // (not the old storage-era `attachments` table above).
       file_attachments: TableShape<{
