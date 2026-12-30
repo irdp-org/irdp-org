@@ -468,6 +468,31 @@ export interface Database {
           drive_folder_id?: string | null;
         }
       >;
+      // 0081_iso_records.sql — register of filled-in ISO forms.
+      qms_records: TableShape<{
+        id: string;
+        rule_key: string;
+        form_code: string | null;
+        form_document_id: string | null;
+        title: string;
+        doc_date: string;
+        subject: string;
+        ref_no: string | null;
+        note: string | null;
+        department_id: string | null;
+        submitted_by: string;
+        drive_folder_id: string;
+        folder_path: string;
+        confidential: boolean;
+        retention_text: string;
+        retention_due: string | null;
+        status: "draft" | "active" | "cancelled";
+        submitted_at: string | null;
+        cancel_reason: string | null;
+        cancelled_by: string | null;
+        cancelled_at: string | null;
+        created_at: string;
+      }>;
       // 0078_file_attachments.sql — one register for every file attached from the web
       // (not the old storage-era `attachments` table above).
       file_attachments: TableShape<{
@@ -1290,6 +1315,10 @@ export interface Database {
       };
     };
     Functions: {
+      fn_next_record_seq: {
+        Args: { p_counter: string; p_year_be: number };
+        Returns: number;
+      };
       kb_increment_view: {
         Args: { p_id: string };
         Returns: undefined;

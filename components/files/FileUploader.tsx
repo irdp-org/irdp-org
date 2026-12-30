@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, Paperclip, RotateCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { beginUpload, removeFile } from "@/app/(app)/files/actions";
-import { compressImage } from "@/lib/image-compress";
-import { CHUNK_BYTES, MAX_FILE_BYTES, formatBytes, type AttachmentDto, type AttachmentModule } from "@/lib/attachments-shared";
+import { removeFile } from "@/app/(app)/files/actions";
+import { uploadAttachment } from "@/lib/upload-client";
+import { MAX_FILE_BYTES, formatBytes, type AttachmentDto, type AttachmentModule } from "@/lib/attachments-shared";
 import { FileTypeIcon } from "./AttachmentList";
 
 type Item = {
@@ -61,34 +61,13 @@ export function FileUploader({
     // A retry starts a fresh upload; drop the half-finished one first.
     if (item.id) await removeFile(item.id).catch(() => {});
     try {
-      // Big phone photos shrink to ~1 MB (2560 px); documents, screenshots and video go as they are.
-      const bigPhoto = /^image\/jpe?g$/i.test(item.file.type) && item.file.size > 1.5 * 1024 * 1024;
-      const file = bigPhoto ? await compressImage(item.file, { maxDim: 2560, quality: 0.85 }) : item.file;
-      if (file.size > MAX_FILE_BYTES) throw new Error(`ไฟล์ใหญ่เกิน ${formatBytes(MAX_FILE_BYTES)}`);
-      if (file.size === 0) throw new Error("ไฟล์ว่างเปล่า");
-
-      const begin = await beginUpload({ module, recordId: recordId ?? null, name: file.name, mimeType: file.type || "application/octet-stream", size: file.size });
-      if ("error" in begin) throw new Error(begin.error);
-      patch(item.key, { id: begin.id });
-
-      let offset = 0;
-      let attachment: AttachmentDto | undefined;
-      while (offset < file.size) {
-        const end = Math.min(offset + CHUNK_BYTES, file.size);
-        const res = await fetch(`/api/files/${begin.id}/chunk`, {
-          method: "POST",
-          headers: { "content-type": "application/octet-stream", "x-upload-offset": String(offset), "x-upload-total": String(file.size) },
-          body: file.slice(offset, end),
-        });
-        const json = (await res.json().catch(() => ({}))) as { done?: boolean; next?: number; attachment?: AttachmentDto; error?: string };
-        if (!res.ok) throw new Error(json.error ?? `อัปโหลดไม่สำเร็จ (${res.status})`);
-        if (json.done) {
-          attachment = json.attachment;
-          break;
-        }
-        offset = typeof json.next === "number" && json.next > offset ? json.next : end;
-        patch(item.key, { progress: Math.round((offset / file.size) * 100) });
-      }
+      const attachment = await uploadAttachment({
+        module,
+        recordId: recordId ?? null,
+        file: item.file,
+        onBegin: (id) => patch(item.key, { id }),
+        onProgress: (progress) => patch(item.key, { progress }),
+      });
 
       if (recordId) {
         // Already on the record — the parent shows it in its own list.

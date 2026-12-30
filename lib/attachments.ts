@@ -3,6 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { driveClient } from "@/lib/google-sa";
 import { deleteFromDrive } from "@/lib/google-drive";
+import { findRule } from "@/lib/iso-records";
+import { recordFileBase, recordFileName } from "@/lib/iso-records-shared";
 import { announcementFolder, attachmentFileName, employeeDatedFolder, safeName, stagingFolder, taskFolder } from "@/lib/drive-layout";
 import { bkkDateKey } from "@/lib/format-th";
 import { canEdit, isOversight } from "@/lib/rbac";
@@ -34,10 +36,21 @@ type TaskCtx = {
   departmentId: string | null;
 };
 type AnnouncementCtx = { kind: "announcement"; id: string; title: string; createdAt: string };
-type RecordCtx = WorklogCtx | TaskCtx | AnnouncementCtx;
+type IsoRecordCtx = {
+  kind: "record";
+  id: string;
+  ruleKey: string;
+  docDate: string;
+  subject: string;
+  refNo: string | null;
+  folderId: string;
+  confidential: boolean;
+  employeeId: string;
+};
+type RecordCtx = WorklogCtx | TaskCtx | AnnouncementCtx | IsoRecordCtx;
 
 type Handler = {
-  table: "work_logs" | "tasks" | "announcements";
+  table: "work_logs" | "tasks" | "announcements" | "qms_records";
   /** Shown in file names: 2569-12-23_<typeLabel>_<ชื่อเดิม> */
   typeLabel: string;
   /** The record, if `me` may attach files to it. */
@@ -45,6 +58,9 @@ type Handler = {
   /** Where its files live, the date used in their names, and whose files they are. */
   target(ctx: RecordCtx, me: Me): Promise<{ folderId: string; isoDate: string; employeeId: string }>;
   afterLinked?(ctx: RecordCtx, names: string[], me: Me): Promise<void>;
+  /** Drive file name, when the menu has its own naming rule. */
+  driveName?(ctx: RecordCtx, originalName: string): Promise<string>;
+  restricted?(ctx: RecordCtx): boolean;
 };
 
 async function loadTask(recordId: string, kind: "task" | "it_request"): Promise<TaskCtx | null> {
@@ -115,6 +131,35 @@ const HANDLERS: Record<AttachmentModule, Handler> = {
       return { folderId, isoDate: createdDate, employeeId: me.id };
     },
   },
+  // Filled-in ISO forms (/records). Files can only be added while the record is still a draft of
+  // the person sending it — a submitted record is fixed (ISO 9001 7.5.3).
+  record: {
+    table: "qms_records",
+    typeLabel: "บันทึก",
+    async load(recordId, me) {
+      const admin = createAdminClient();
+      const { data: r } = await admin
+        .from("qms_records")
+        .select("id, rule_key, doc_date, subject, ref_no, drive_folder_id, confidential, submitted_by, status")
+        .eq("id", recordId)
+        .maybeSingle();
+      if (!r || r.submitted_by !== me.id || r.status !== "draft") return null;
+      return { kind: "record", id: r.id, ruleKey: r.rule_key, docDate: r.doc_date, subject: r.subject, refNo: r.ref_no, folderId: r.drive_folder_id, confidential: r.confidential, employeeId: r.submitted_by };
+    },
+    async target(ctx) {
+      if (ctx.kind !== "record") throw new Error("not a record");
+      return { folderId: ctx.folderId, isoDate: ctx.docDate, employeeId: ctx.employeeId };
+    },
+    async driveName(ctx, originalName) {
+      if (ctx.kind !== "record") throw new Error("not a record");
+      const rule = findRule(ctx.ruleKey);
+      if (!rule) throw new Error("unknown record rule");
+      const admin = createAdminClient();
+      const { count } = await admin.from("file_attachments").select("id", { count: "exact", head: true }).eq("module", "record").eq("record_id", ctx.id).neq("status", "trashed");
+      return recordFileName(recordFileBase(rule, ctx), originalName, (count ?? 0) + 1);
+    },
+    restricted: (ctx) => ctx.kind === "record" && ctx.confidential,
+  },
 };
 
 export const moduleTable = (m: AttachmentModule) => HANDLERS[m].table;
@@ -126,15 +171,17 @@ export async function resolveUploadTarget(
   recordId: string | null,
   originalName: string,
   me: Me
-): Promise<{ error: string } | { folderId: string; driveName: string; recordId: string | null; employeeId: string }> {
+): Promise<{ error: string } | { folderId: string; driveName: string; recordId: string | null; employeeId: string; restricted: boolean }> {
   if (!recordId) {
-    return { folderId: await stagingFolder(), driveName: `${Date.now()}_${safeName(originalName, 120)}`, recordId: null, employeeId: me.id };
+    if (module === "record") return { error: "ต้องสร้างบันทึกก่อนแนบไฟล์" };
+    return { folderId: await stagingFolder(), driveName: `${Date.now()}_${safeName(originalName, 120)}`, recordId: null, employeeId: me.id, restricted: false };
   }
   const h = HANDLERS[module];
   const ctx = await h.load(recordId, me);
   if (!ctx) return { error: "ไม่มีสิทธิ์แนบไฟล์ในรายการนี้" };
   const t = await h.target(ctx, me);
-  return { folderId: t.folderId, driveName: attachmentFileName(t.isoDate, h.typeLabel, originalName), recordId, employeeId: t.employeeId };
+  const driveName = h.driveName ? await h.driveName(ctx, originalName) : attachmentFileName(t.isoDate, h.typeLabel, originalName);
+  return { folderId: t.folderId, driveName, recordId, employeeId: t.employeeId, restricted: h.restricted?.(ctx) ?? false };
 }
 
 /** Called when a chunked upload straight into an existing record finishes. */
@@ -204,7 +251,15 @@ export async function canViewAttachment(
   att: { uploaded_by: string; employee_id: string | null; record_id: string | null; module: string; restricted: boolean },
   me: Me
 ): Promise<boolean> {
-  if (att.uploaded_by === me.id || att.employee_id === me.id) return true;
+  if (att.uploaded_by === me.id) return true;
+  // ISO records have their own visibility (qms_records RLS) — no blanket HR/exec access.
+  if (att.module === "record") {
+    if (!att.record_id) return false;
+    const own = await createClient();
+    const { data: rec } = await own.from("qms_records").select("id").eq("id", att.record_id).maybeSingle();
+    return !!rec;
+  }
+  if (att.employee_id === me.id) return true;
   if (att.restricted ? canEdit(me.role) : isOversight(me.role)) return true;
   if (!att.record_id || !isAttachmentModule(att.module)) return false;
   const supabase = await createClient();
@@ -251,6 +306,10 @@ export async function removeAttachment(id: string, me: Me): Promise<{ error?: st
     .eq("id", id)
     .maybeSingle();
   if (!a || a.status === "trashed") return { error: "ไม่พบไฟล์" };
+  if (a.module === "record" && a.record_id) {
+    const { data: rec } = await admin.from("qms_records").select("status").eq("id", a.record_id).maybeSingle();
+    if (rec && rec.status !== "draft") return { error: "บันทึกที่ส่งเข้าทะเบียนแล้วลบไฟล์ไม่ได้ — ใช้ยกเลิกรายการแทน" };
+  }
   const ownsRecord = a.module === "worklog" && a.employee_id === me.id;
   if (a.uploaded_by !== me.id && !ownsRecord && !canEdit(me.role)) return { error: "ไม่มีสิทธิ์ลบไฟล์นี้" };
   await trashRows([a]);

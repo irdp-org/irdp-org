@@ -20,6 +20,7 @@ import {
   Hash,
   BadgeCheck,
   FileSignature,
+  FolderCheck,
   ListTodo,
   Lightbulb,
   type LucideIcon,
@@ -71,6 +72,7 @@ export const NAV_ITEMS: NavItem[] = [
   // เอกสาร
   { href: "/documents", label: "ลงรับเอกสาร", icon: Inbox, group: "เอกสาร", documentAccess: true },
   { href: "/document-numbers", label: "ออกเลขเอกสาร", icon: Hash, group: "เอกสาร" },
+  { href: "/records", label: "แบบฟอร์มและบันทึก", icon: FolderCheck, group: "เอกสาร" },
   { href: "/qms", label: "เอกสาร QMS", icon: BadgeCheck, group: "เอกสาร" },
   { href: "/qms/dar", label: "คำขอ DAR", icon: FileSignature, group: "เอกสาร" },
 

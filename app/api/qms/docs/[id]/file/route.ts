@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
  * user who isn't DCC/admin or on qms_confidential_readers gets a 404 — the same
  * response as for a document that doesn't exist.
  */
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
   const employee = await getCurrentEmployee();
@@ -44,8 +44,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   }
 
   // PDFs open in the browser; spreadsheets etc. download.
-  const inline = mimeType === "application/pdf";
-  const ext = inline ? ".pdf" : mimeType.includes("spreadsheet") ? ".xlsx" : "";
+  const isPdf = mimeType === "application/pdf";
+  const inline = isPdf && !new URL(req.url).searchParams.has("download");
+  const ext = isPdf ? ".pdf" : mimeType.includes("spreadsheet") ? ".xlsx" : "";
   const fileName = `${doc.doc_code} ${doc.title}${ext}`.replace(/[\\/:*?"<>|\r\n]+/g, " ");
 
   return new NextResponse(new Uint8Array(bytes), {

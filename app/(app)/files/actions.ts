@@ -7,7 +7,7 @@ import { driveAccessToken } from "@/lib/google-sa";
 import { removeAttachment, resolveUploadTarget } from "@/lib/attachments";
 import { MAX_FILE_BYTES, isAttachmentModule } from "@/lib/attachments-shared";
 
-const REVALIDATE: Record<string, string> = { worklog: "/worklog", task: "/tasks", it_request: "/tasks" };
+const REVALIDATE: Record<string, string> = { worklog: "/worklog", task: "/tasks", it_request: "/tasks", record: "/records" };
 
 /**
  * Step 1 of an upload: decide the Drive folder, open a Google resumable-upload session for the
@@ -75,6 +75,7 @@ export async function beginUpload(input: {
       mime_type: mimeType,
       size_bytes: size,
       drive_folder_id: target.folderId,
+      restricted: target.restricted,
       upload_session: session,
       status: "uploading",
     })
