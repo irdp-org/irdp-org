@@ -17,7 +17,7 @@ export default async function NewRecordPage({ searchParams }: { searchParams: Pr
   const me = await getCurrentEmployee();
   if (!me) redirect("/");
   const { rule: key } = await searchParams;
-  const rule = key ? findRule(key) : null;
+  const rule = key ? await findRule(key) : null;
   const published = await publishedDocs();
 
   if (!rule || !isRuleOpen(rule, published)) {
@@ -35,7 +35,7 @@ export default async function NewRecordPage({ searchParams }: { searchParams: Pr
 
   const admin = createAdminClient();
   const supabase = await createClient();
-  const form = rule.formCode ? published.get(rule.formCode) : undefined;
+  const form = rule.docCode ? published.get(rule.docCode) : undefined;
   const [{ data: departments }, { data: employees }, { data: files }] = await Promise.all([
     admin.from("departments").select("id, name").order("name"),
     rule.shape === "employee"

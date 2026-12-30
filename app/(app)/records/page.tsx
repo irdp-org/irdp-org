@@ -1,10 +1,10 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee } from "@/lib/auth";
 import { listAttachments } from "@/lib/attachments";
-import { RECORD_RULES, isRuleOpen, publishedDocs } from "@/lib/iso-records";
-import { baseFormCode } from "@/lib/iso-records-shared";
+import { isRuleOpen, publishedDocs, recordRules, ruleForDoc } from "@/lib/iso-records";
 import { isAdmin } from "@/lib/rbac";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { RecordsClient, type FormItem, type RecordRow } from "@/components/records/RecordsClient";
@@ -32,12 +32,13 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
     supabase.from("qms_document_controllers").select("employee_id").eq("employee_id", me.id).maybeSingle(),
   ]);
 
-  const ruleByForm = new Map(RECORD_RULES.filter((r) => r.formCode).map((r) => [r.formCode!, r]));
+  const rules = await recordRules();
+  const ruleOf = ruleForDoc(rules);
   const pmTitle = new Map((docs ?? []).filter((d) => d.doc_type_code === "PM").map((d) => [d.doc_code, d.title]));
 
   const forms: FormItem[] = [];
   for (const d of docs ?? []) {
-    const rule = ruleByForm.get(baseFormCode(d.doc_code));
+    const rule = ruleOf(d.doc_code);
     const isForm = (d.doc_type_code ?? (d.doc_type === "form" ? "FM" : null)) === "FM";
     if (!isForm && !rule) continue;
     const editable = (files ?? []).filter((f) => f.document_id === d.id);
@@ -51,20 +52,29 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
       pm: rule?.pmCode ?? pmFromCode(d.doc_code),
       ruleKey: rule && isRuleOpen(rule, published) ? rule.key : null,
       systemHref: rule?.method === "system" ? rule.systemHref : null,
+      unset: !rule,
       downloads,
     });
   }
   // Records a PM asks for that have no form (reports, minutes, contracts …).
-  for (const r of RECORD_RULES) {
+  for (const r of rules) {
     if (r.formCode || !isRuleOpen(r, published)) continue;
-    forms.push({ id: r.key, code: null, title: r.title, pm: r.pmCode, ruleKey: r.key, systemHref: null, downloads: [] });
+    forms.push({ id: r.key, code: null, title: r.title, pm: r.pmCode, ruleKey: r.key, systemHref: null, unset: false, downloads: [] });
   }
-  forms.sort((a, b) => a.pm.localeCompare(b.pm) || (a.code ?? "~").localeCompare(b.code ?? "~") || a.title.localeCompare(b.title, "th"));
+  // Coded forms first, then the records that have no form.
+  forms.sort((a, b) => a.pm.localeCompare(b.pm) || Number(!a.code) - Number(!b.code) || (a.code ?? "").localeCompare(b.code ?? "") || a.title.localeCompare(b.title, "th"));
 
   const attachments = await listAttachments(["record"], (records ?? []).map((r) => r.id));
   const nameById = new Map((people ?? []).map((p) => [p.id, p.full_name]));
   const deptById = new Map((depts ?? []).map((d) => [d.id, d.name]));
   const isDcc = isAdmin(me.role) || !!dcc;
+  // What the DCC still has to do: forms with nowhere to file, or without the Word/Excel of this revision.
+  const withFile = new Set((files ?? []).map((f) => f.document_id));
+  const pending = (docs ?? []).filter((d) => {
+    if ((d.doc_type_code ?? (d.doc_type === "form" ? "FM" : null)) !== "FM") return false;
+    const rule = ruleOf(d.doc_code);
+    return rule?.method !== "system" && (!rule || !withFile.has(d.id));
+  }).length;
 
   const rows: RecordRow[] = (records ?? []).map((r) => ({
     id: r.id,
@@ -92,6 +102,15 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
     <div>
       <PageHeader title="แบบฟอร์มและบันทึก" description="ดาวน์โหลดแบบฟอร์ม ส่งฟอร์มที่กรอกแล้ว และดูทะเบียนบันทึก ISO" />
       <div className="px-4 pb-8 md:px-6">
+        {isDcc && (
+          <Link
+            href="/records/rules"
+            className={`mb-3 flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm sm:max-w-md ${pending ? "border-warning/40 bg-warning/10" : "border-border bg-card"}`}
+          >
+            <span>{pending ? `มีแบบฟอร์มรอ DCC จัดการ ${pending} ใบ` : "ตั้งที่เก็บฟอร์ม"}</span>
+            <span className="text-primary">เปิด →</span>
+          </Link>
+        )}
         <RecordsClient forms={forms} pmTitles={Object.fromEntries(pmTitle)} records={rows} initialTab={tab === "register" ? "register" : "forms"} />
       </div>
     </div>

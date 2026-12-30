@@ -152,7 +152,7 @@ const HANDLERS: Record<AttachmentModule, Handler> = {
     },
     async driveName(ctx, originalName) {
       if (ctx.kind !== "record") throw new Error("not a record");
-      const rule = findRule(ctx.ruleKey);
+      const rule = await findRule(ctx.ruleKey);
       if (!rule) throw new Error("unknown record rule");
       const admin = createAdminClient();
       const { count } = await admin.from("file_attachments").select("id", { count: "exact", head: true }).eq("module", "record").eq("record_id", ctx.id).neq("status", "trashed");

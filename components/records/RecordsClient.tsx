@@ -22,6 +22,8 @@ export type FormItem = {
   ruleKey: string | null;
   /** Set when a web menu already produces this record. */
   systemHref: string | null;
+  /** A published form the DCC hasn't given a folder yet. */
+  unset: boolean;
   downloads: { href: string; label: string }[];
 };
 
@@ -132,6 +134,7 @@ function Forms({ forms, pmTitles }: { forms: FormItem[]; pmTitles: Record<string
                     <div className="min-w-0 flex-1">
                       {f.code && <p className="text-xs font-medium text-primary">{f.code}</p>}
                       <p className="text-sm text-foreground">{f.title}</p>
+                      {f.unset && <p className="text-xs text-muted-foreground">ยังไม่เปิดรับส่ง — แจ้ง DCC</p>}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {f.downloads.map((d) => (

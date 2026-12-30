@@ -2,7 +2,7 @@ import "server-only";
 import rulesFile from "@/data/iso-records/record-rules.v1.json";
 import { driveClient } from "@/lib/google-sa";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { DEPARTMENT_DRIVES, WORK_FOLDERS, baseFormCode, beYear, buildRule, cleanSegment, type RawRule, type RecordRule } from "@/lib/iso-records-shared";
+import { DEPARTMENT_DRIVES, WORK_FOLDERS, applySetting, baseFormCode, beYear, buildRule, cleanSegment, type RawRule, type RecordRule, type RuleSetting } from "@/lib/iso-records-shared";
 
 /** The 12 ISO Shared Drives (template v1.0). The system account is Content manager on each. */
 const ISO_DRIVE_IDS: Record<string, string> = {
@@ -20,17 +20,44 @@ const ISO_DRIVE_IDS: Record<string, string> = {
   "IRDP 12 ตรวจติดตามและ CAR (จำกัด)": "0AFFYABMfJZ71Uk9PVA",
 };
 
+export const ISO_DRIVE_NAMES = Object.keys(ISO_DRIVE_IDS);
 export const RECORD_RULES: RecordRule[] = (rulesFile.rules as RawRule[]).map(buildRule);
-export const findRule = (key: string) => RECORD_RULES.find((r) => r.key === key) ?? null;
+
+export async function ruleSettings(): Promise<RuleSetting[]> {
+  const { data, error } = await createAdminClient().from("qms_record_rules").select("*");
+  // Before SQL 0082 is run the table is missing and the file rules apply. Any other failure
+  // must stop here: falling back would file records in the place the DCC moved them from.
+  if (error && error.code !== "PGRST205" && error.code !== "42P01") throw new Error(`qms_record_rules: ${error.message}`);
+  return data ?? [];
+}
+
+/** The rules in force: the JSON file, overridden or extended by what the DCC set on the web. */
+export async function recordRules(): Promise<RecordRule[]> {
+  const settings = await ruleSettings();
+  const byKey = new Map(settings.map((s) => [s.rule_key, s]));
+  const inFile = new Set(RECORD_RULES.map((r) => r.key));
+  return [
+    ...RECORD_RULES.map((r) => (byKey.has(r.key) ? applySetting(r, byKey.get(r.key)!) : r)),
+    ...settings.filter((s) => !inFile.has(s.rule_key)).map((s) => applySetting(undefined, s)),
+  ];
+}
+export const findRule = async (key: string) => (await recordRules()).find((r) => r.key === key) ?? null;
+
+/** A form's own rule, else (for a variant such as "(ข)") the base form's. */
+export function ruleForDoc(rules: RecordRule[]) {
+  const byDoc = new Map(rules.filter((r) => r.docCode).map((r) => [r.docCode!, r]));
+  return (docCode: string) => byDoc.get(docCode) ?? byDoc.get(baseFormCode(docCode));
+}
 
 export type PublishedDoc = { id: string; version: string };
 
-/** Published documents by code; a variant like "FM-HR-02-02(ข)" also answers for its base code. */
+/** Published documents by code; a variant like "FM-HR-02-02(ข)" also answers for its base code if that isn't published. */
 export async function publishedDocs(): Promise<Map<string, PublishedDoc>> {
   const { data } = await createAdminClient().from("qms_documents").select("id, doc_code, version").eq("status", "active");
   const map = new Map<string, PublishedDoc>();
   for (const d of data ?? []) {
     const base = baseFormCode(d.doc_code);
+    map.set(d.doc_code, { id: d.id, version: d.version });
     if (!map.has(base) || d.doc_code === base) map.set(base, { id: d.id, version: d.version });
   }
   return map;
@@ -38,7 +65,7 @@ export async function publishedDocs(): Promise<Map<string, PublishedDoc>> {
 
 /** Records open for submission only while their form (or, without a form, their PM) is published. */
 export const isRuleOpen = (rule: RecordRule, published: Map<string, PublishedDoc>) =>
-  rule.method !== "system" && published.has(rule.formCode ?? rule.pmCode);
+  rule.method !== "system" && published.has(rule.docCode ?? rule.pmCode);
 
 // ── Drive folders ───────────────────────────────────────────────────────────
 const FOLDER_MIME = "application/vnd.google-apps.folder";
@@ -120,6 +147,39 @@ async function templateCursor(rule: RecordRule, i: { departmentName?: string | n
   let c: Cursor = { id, path: [drive] };
   for (const s of segments) c = await templateFolder(c, s);
   return c;
+}
+
+/** Every department drive, once. */
+const DEPT_DRIVE_NAMES = [...new Set(Object.values(DEPARTMENT_DRIVES))];
+// Year folders and the template's "read me" / "to sign" / "to destroy" folders are not places to file.
+const isTemplateFolder = (name: string) => !/^(25\d\d|00 อ่านก่อน|88 .*|99 .*)$/.test(name);
+
+/** Template folders under a path, for the DCC's folder picker. */
+export async function templateSubfolders(drive: string, path: string[]): Promise<string[]> {
+  const id = ISO_DRIVE_IDS[drive];
+  if (!id) throw new FolderError(`ไม่รู้จักไดรฟ์ "${drive}"`);
+  let c: Cursor = { id, path: [drive] };
+  for (const s of path) c = await templateFolder(c, s);
+  return (await childFolders(c.id))
+    .map((f) => f.name)
+    .filter(isTemplateFolder)
+    .sort((a, b) => a.localeCompare(b, "th"));
+}
+
+/** Folder names every department drive has, so a record can go to the sender's department. */
+export async function commonDepartmentFolders(): Promise<string[]> {
+  const lists = await Promise.all(DEPT_DRIVE_NAMES.map((d) => templateSubfolders(d, [])));
+  return lists.reduce((common, list) => common.filter((n) => list.includes(n)));
+}
+
+/** Throws FolderError unless every folder a rule points at exists. */
+export async function assertRuleFolders(r: { byDepartment: boolean; drive: string; folder: string[] }): Promise<void> {
+  for (const drive of r.byDepartment ? DEPT_DRIVE_NAMES : [r.drive]) {
+    const id = ISO_DRIVE_IDS[drive];
+    if (!id) throw new FolderError(`ไม่รู้จักไดรฟ์ "${drive}"`);
+    let c: Cursor = { id, path: [drive] };
+    for (const s of r.folder) c = await templateFolder(c, s);
+  }
 }
 
 /**

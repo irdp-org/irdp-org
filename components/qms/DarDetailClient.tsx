@@ -65,6 +65,7 @@ export function DarDetailClient({
   const [behalfReason, setBehalfReason] = useState("ช่วงทดสอบระบบ — ผู้บริหารไม่สะดวกเข้าระบบ");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [reminder, setReminder] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [delegateOpen, setDelegateOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -116,6 +117,7 @@ export function DarDetailClient({
         setError(res.error);
         return;
       }
+      if (res?.warning) setReminder(res.warning);
       router.refresh();
     });
   }
@@ -134,6 +136,7 @@ export function DarDetailClient({
 
   return (
     <div className="flex flex-col gap-4 pb-8">
+      {reminder && <p className="rounded-2xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-foreground">{reminder}</p>}
       <div className="rounded-2xl border border-border bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex flex-wrap items-center gap-1.5">

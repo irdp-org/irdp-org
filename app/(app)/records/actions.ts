@@ -33,7 +33,7 @@ async function departmentName(id: string | null | undefined): Promise<string | n
 export async function createRecord(input: CreateRecordInput): Promise<{ error: string } | CreatedRecord> {
   const me = await getCurrentEmployee();
   if (!me) return { error: "unauthorized" };
-  const rule = findRule(String(input.ruleKey));
+  const rule = await findRule(String(input.ruleKey));
   if (!rule || rule.method === "system") return { error: "ฟอร์มนี้ส่งเข้าทะเบียนไม่ได้" };
   const published = await publishedDocs();
   if (!isRuleOpen(rule, published)) return { error: "ฟอร์มนี้ยังไม่ประกาศใช้" };
@@ -85,7 +85,7 @@ export async function createRecord(input: CreateRecordInput): Promise<{ error: s
     .insert({
       rule_key: rule.key,
       form_code: rule.formCode,
-      form_document_id: published.get(rule.formCode ?? rule.pmCode)?.id ?? null,
+      form_document_id: published.get(rule.docCode ?? rule.pmCode)?.id ?? null,
       title: rule.title,
       doc_date: docDate,
       subject,
@@ -172,7 +172,7 @@ export async function cancelRecord(id: string, reason: string): Promise<{ error?
 
 export async function suggestProjects(input: { ruleKey: string; docDate: string; departmentId?: string | null; workFolder?: string | null }): Promise<string[]> {
   const me = await getCurrentEmployee();
-  const rule = findRule(String(input.ruleKey));
+  const rule = await findRule(String(input.ruleKey));
   if (!me || !rule || !isIsoDate(input.docDate)) return [];
   try {
     return await projectSuggestions(rule, { docDate: input.docDate, departmentName: await departmentName(input.departmentId), workFolder: input.workFolder });

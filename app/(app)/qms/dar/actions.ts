@@ -9,6 +9,7 @@ import { getOrCreatePath, uploadToDrive, downloadFromDrive, upsertStaffShortcut,
 import { buildDarSteps, resetDarSteps, stepRoleLabels, DAR_ALLOW_ON_BEHALF } from "@/lib/qms-dar";
 import { buildSignedCoverAndMerge } from "@/lib/qms/signed-cover";
 import type { QmsDarStep, QmsDocTypeCodeT, QmsDocTypeT } from "@/lib/database.types";
+import { recordRules, ruleForDoc } from "@/lib/iso-records";
 
 const ROOT_FOLDER = "IRDP_QMS_เอกสารเผยแพร่";
 
@@ -474,6 +475,15 @@ export async function ratifyDarStep(darId: string, stepIndex: number) {
   }
 }
 
+/** A new revision starts without its Word/Excel, and a new form number without a folder. */
+async function formReminder(docCode: string): Promise<string | undefined> {
+  const rule = ruleForDoc(await recordRules())(docCode);
+  if (rule?.method === "system") return undefined;
+  const steps = ["แนบไฟล์ Word/Excel ของฉบับนี้ที่เมนู เอกสาร QMS"];
+  if (!rule) steps.push("ตั้งที่เก็บที่เมนู แบบฟอร์มและบันทึก › ตั้งที่เก็บฟอร์ม");
+  return `ประกาศใช้แล้ว — อย่าลืม${steps.join(" และ")}`;
+}
+
 /**
  * DCC publishes a fully-approved DAR: supersedes the previous active
  * qms_documents row (if any) and creates the new one. When the uploaded
@@ -604,8 +614,9 @@ export async function publishDar(darId: string) {
 
     revalidatePath("/qms");
     revalidatePath("/qms/dar");
+    revalidatePath("/records");
     revalidatePath(`/qms/dar/${darId}`);
-    return { ok: true };
+    return { ok: true, warning: dar.doc_type_code === "FM" ? await formReminder(dar.doc_code).catch(() => undefined) : undefined };
   } catch (err) {
     console.error("[qms-dar] publish failed", err);
     return { error: "ประกาศใช้ไม่สำเร็จ" };

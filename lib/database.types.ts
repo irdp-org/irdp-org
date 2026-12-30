@@ -493,6 +493,22 @@ export interface Database {
         cancelled_at: string | null;
         created_at: string;
       }>;
+      // 0082_record_rule_settings.sql — storage/retention of forms set by the DCC on the web.
+      qms_record_rules: TableShape<{
+        rule_key: string;
+        doc_code: string;
+        title: string;
+        by_department: boolean;
+        drive: string;
+        folder: string[];
+        shape: "year" | "flat" | "current" | "project" | "product" | "employee" | "car" | "audit_round" | "review_round" | "dept_work";
+        confidential: boolean;
+        keep: "doc_date" | "forever" | "manual";
+        keep_months: number | null;
+        keep_text: string;
+        updated_by: string | null;
+        updated_at: string;
+      }>;
       // 0078_file_attachments.sql — one register for every file attached from the web
       // (not the old storage-era `attachments` table above).
       file_attachments: TableShape<{

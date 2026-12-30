@@ -15,6 +15,8 @@ export type RecordShape =
 export type RecordRule = {
   key: string;
   formCode: string | null;
+  /** The published form it belongs to; differs from formCode for a variant such as "(ข)". */
+  docCode: string | null;
   pmCode: string;
   title: string;
   method: "upload" | "register" | "system";
@@ -94,6 +96,9 @@ export function cleanFolderPath(folder: string[]): string[] {
   return out;
 }
 
+/** One form number published as two forms with different homes. */
+const VARIANT_DOC: Record<string, string> = { "FM-HR-02-02#02": "FM-HR-02-02(ข)" };
+
 export function buildRule(r: RawRule): RecordRule {
   const byDepartment = r.storage.drive.startsWith("@");
   const drive = byDepartment ? "" : r.storage.drive;
@@ -116,6 +121,7 @@ export function buildRule(r: RawRule): RecordRule {
   return {
     key: r.key,
     formCode: r.form_code,
+    docCode: VARIANT_DOC[r.key] ?? r.form_code,
     pmCode: r.pm_code,
     title: r.title,
     method: r.method as RecordRule["method"],
@@ -130,8 +136,65 @@ export function buildRule(r: RawRule): RecordRule {
   };
 }
 
-/** "FM-HR-02-02(ข)" is a variant of FM-HR-02-02 and is filed by the same rule. */
+/** "FM-HR-02-02(ข)" → "FM-HR-02-02": a variant without its own rule is filed by the base form's. */
 export const baseFormCode = (code: string) => code.replace(/\s*\(.*\)\s*$/, "").trim();
+
+export const pmFromCode = (code: string) => `PM-${baseFormCode(code).split("-").slice(1, 3).join("-")}`;
+
+/** A row of qms_record_rules: what the DCC set on the web. */
+export type RuleSetting = {
+  rule_key: string;
+  doc_code: string;
+  title: string;
+  by_department: boolean;
+  drive: string;
+  folder: string[];
+  shape: RecordShape;
+  confidential: boolean;
+  keep: "doc_date" | "forever" | "manual";
+  keep_months: number | null;
+  keep_text: string;
+};
+
+/** Folder layouts that need their own template folders: the DCC can't move these from the web. */
+export const LOCKED_SHAPES: RecordShape[] = ["current", "product", "employee", "car", "audit_round", "review_round"];
+
+/** The web setting over the rule from the JSON file, or a rule of its own for a new form. */
+export function applySetting(base: RecordRule | undefined, s: RuleSetting): RecordRule {
+  return {
+    key: s.rule_key,
+    formCode: base?.formCode ?? baseFormCode(s.doc_code),
+    docCode: s.doc_code,
+    pmCode: base?.pmCode ?? pmFromCode(s.doc_code),
+    title: base?.title ?? s.title,
+    method: base?.method ?? "upload",
+    drive: s.by_department ? "" : s.drive,
+    folder: s.folder,
+    shape: s.shape,
+    byDepartment: s.by_department,
+    carNumber: base?.carNumber ?? null,
+    confidential: s.confidential,
+    retention: { text: s.keep_text, months: s.keep_months, from: s.keep },
+    systemHref: base?.systemHref ?? null,
+  };
+}
+
+const SHAPE_PATH: Partial<Record<RecordShape, string>> = {
+  year: "ปี พ.ศ.",
+  project: "ปี พ.ศ. / โครงการ",
+  product: "ผลิตภัณฑ์",
+  employee: "รายพนักงาน",
+  current: "ฉบับปัจจุบัน",
+  car: "ปี พ.ศ. / เลข CAR",
+  audit_round: "ปี พ.ศ. / รอบตรวจ",
+  review_round: "ปี พ.ศ. / รอบประชุม",
+};
+
+/** Where a rule files things, in words. */
+export function ruleLocationText(r: RecordRule): string {
+  if (r.shape === "dept_work") return "ไดรฟ์ฝ่ายผู้ส่ง / งาน / โครงการ";
+  return [r.byDepartment ? "ไดรฟ์ฝ่ายผู้ส่ง" : r.drive, ...r.folder, SHAPE_PATH[r.shape]].filter(Boolean).join(" / ");
+}
 
 export const isIsoDate = (s: string) => /^(20\d\d)-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s) && !Number.isNaN(Date.parse(s));
 export const beYear = (isoDate: string) => Number(isoDate.slice(0, 4)) + 543;
