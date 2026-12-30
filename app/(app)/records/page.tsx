@@ -100,7 +100,7 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
 
   return (
     <div>
-      <PageHeader title="แบบฟอร์มและบันทึก" description="ดาวน์โหลดแบบฟอร์ม ส่งฟอร์มที่กรอกแล้ว และดูทะเบียนบันทึก ISO" />
+      <PageHeader title="บันทึกฟอร์ม" description="ดาวน์โหลดแบบฟอร์ม ส่งฟอร์มที่กรอกแล้ว และดูทะเบียนบันทึก ISO" />
       <div className="px-4 pb-8 md:px-6">
         {isDcc && (
           <Link

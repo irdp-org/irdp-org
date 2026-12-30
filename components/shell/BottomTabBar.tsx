@@ -73,7 +73,7 @@ export function BottomTabBar({ role, isTrainingDept = false, isDocumentDept = fa
                           key={item.href}
                           href={item.href}
                           onClick={() => setOpen(false)}
-                          className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border bg-surface py-5 text-sm text-foreground"
+                          className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border bg-surface px-1 py-5 text-center text-sm text-foreground"
                         >
                           <item.icon className="h-6 w-6" strokeWidth={1.75} />
                           {item.label}

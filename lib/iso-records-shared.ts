@@ -1,4 +1,4 @@
-// "แบบฟอร์มและบันทึก": rules → folder shape, file names, retention. Pure — used by server and browser.
+// "บันทึกฟอร์ม": rules → folder shape, file names, retention. Pure — used by server and browser.
 
 export type RecordShape =
   | "year" //         <folder>/<พ.ศ.>
@@ -29,6 +29,8 @@ export type RecordRule = {
   confidential: boolean;
   retention: { text: string; months: number | null; from: "doc_date" | "event" | "forever" | "manual"; event?: string };
   systemHref: string | null;
+  /** Taken off the list by the DCC. */
+  hidden?: boolean;
 };
 
 export type RawRule = {
@@ -144,8 +146,11 @@ export const pmFromCode = (code: string) => `PM-${baseFormCode(code).split("-").
 /** A row of qms_record_rules: what the DCC set on the web. */
 export type RuleSetting = {
   rule_key: string;
-  doc_code: string;
+  /** null for a record a PM asks for that has no form. */
+  doc_code: string | null;
   title: string;
+  pm_code: string | null;
+  hidden: boolean;
   by_department: boolean;
   drive: string;
   folder: string[];
@@ -159,14 +164,15 @@ export type RuleSetting = {
 /** Folder layouts that need their own template folders: the DCC can't move these from the web. */
 export const LOCKED_SHAPES: RecordShape[] = ["current", "product", "employee", "car", "audit_round", "review_round"];
 
-/** The web setting over the rule from the JSON file, or a rule of its own for a new form. */
+/** The web setting over the rule from the JSON file, or a rule of its own for a new form or record. */
 export function applySetting(base: RecordRule | undefined, s: RuleSetting): RecordRule {
   return {
     key: s.rule_key,
-    formCode: base?.formCode ?? baseFormCode(s.doc_code),
+    formCode: base ? base.formCode : s.doc_code ? baseFormCode(s.doc_code) : null,
     docCode: s.doc_code,
-    pmCode: base?.pmCode ?? pmFromCode(s.doc_code),
-    title: base?.title ?? s.title,
+    pmCode: s.pm_code || base?.pmCode || pmFromCode(s.doc_code ?? ""),
+    // A form keeps the file's title; a record without a form can be renamed.
+    title: s.doc_code ? (base?.title ?? s.title) : s.title,
     method: base?.method ?? "upload",
     drive: s.by_department ? "" : s.drive,
     folder: s.folder,
@@ -176,6 +182,26 @@ export function applySetting(base: RecordRule | undefined, s: RuleSetting): Reco
     confidential: s.confidential,
     retention: { text: s.keep_text, months: s.keep_months, from: s.keep },
     systemHref: base?.systemHref ?? null,
+    hidden: !!s.hidden,
+  };
+}
+
+/** A rule as a settings row, so it can be hidden without changing anything else. */
+export function toSetting(r: RecordRule): Omit<RuleSetting, "hidden"> {
+  const byDate = r.retention.from === "doc_date" && !!r.retention.months;
+  return {
+    rule_key: r.key,
+    doc_code: r.docCode,
+    title: r.title,
+    pm_code: r.pmCode,
+    by_department: r.byDepartment,
+    drive: r.drive,
+    folder: r.folder,
+    shape: r.shape,
+    confidential: r.confidential,
+    keep: byDate ? "doc_date" : r.retention.from === "forever" ? "forever" : "manual",
+    keep_months: byDate ? r.retention.months : null,
+    keep_text: r.retention.text,
   };
 }
 

@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Search } from "lucide-react";
-import { listRuleFolders, resetRecordRule, saveRecordRule } from "@/app/(app)/records/rules/actions";
+import { Plus, Search } from "lucide-react";
+import { listRuleFolders, resetRecordRule, saveRecordRule, setRecordHidden } from "@/app/(app)/records/rules/actions";
 import { EmptyState } from "@/components/shell/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -13,7 +13,11 @@ import { Label } from "@/components/ui/label";
 import type { RecordShape } from "@/lib/iso-records-shared";
 
 export type RuleItem = {
-  docCode: string;
+  /** "form": a published form. "record": something a PM asks to keep that has no form. */
+  kind: "form" | "record";
+  ruleKey: string | null;
+  docCode: string | null;
+  pmCode: string;
   title: string;
   /** A web menu already produces this record: nothing to set. */
   system: boolean;
@@ -21,6 +25,7 @@ export type RuleItem = {
   webSet: boolean;
   inFile: boolean;
   locked: boolean;
+  hidden: boolean;
   location: string | null;
   current: {
     byDepartment: boolean;
@@ -36,41 +41,70 @@ export type RuleItem = {
 
 const selectClass = "h-9 w-full rounded-lg border border-input bg-background px-2 text-base md:text-sm";
 const DEPT = "@dept";
-const todo = (i: RuleItem) => !i.system && (!i.current || !i.hasEditable);
+const todo = (i: RuleItem) => i.kind === "form" && !i.system && (!i.current || !i.hasEditable);
+type Pm = { code: string; title: string };
+const NEW_RECORD: RuleItem = { kind: "record", ruleKey: null, docCode: null, pmCode: "", title: "", system: false, hasEditable: true, webSet: false, inFile: false, locked: false, hidden: false, location: null, current: null };
 
-export function RuleSettings({ items, drives }: { items: RuleItem[]; drives: string[] }) {
+export function RuleSettings({ items, drives, pms }: { items: RuleItem[]; drives: string[]; pms: Pm[] }) {
+  const router = useRouter();
+  const forms = items.filter((i) => i.kind === "form");
+  const records = items.filter((i) => i.kind === "record");
   const pending = items.filter(todo);
-  const [filter, setFilter] = useState<"todo" | "all">(pending.length ? "todo" : "all");
+  const tabs = { todo: `ต้องทำ (${pending.length})`, forms: `แบบฟอร์ม (${forms.length})`, records: `ไม่มีฟอร์ม (${records.length})` };
+  const [filter, setFilter] = useState<keyof typeof tabs>(pending.length ? "todo" : "forms");
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<RuleItem | null>(null);
+  const [confirmKey, setConfirmKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, startTransition] = useTransition();
   const q = query.trim().toLowerCase();
-  const list = (filter === "todo" ? pending : items).filter((i) => !q || `${i.docCode} ${i.title}`.toLowerCase().includes(q));
+  const source = filter === "todo" ? pending : filter === "forms" ? forms : records;
+  const list = source.filter((i) => !q || `${i.docCode ?? ""} ${i.title} ${i.pmCode}`.toLowerCase().includes(q));
+
+  const run = (action: () => Promise<{ error?: string }>) => {
+    setError(null);
+    setConfirmKey(null);
+    startTransition(async () => {
+      const res = await action();
+      if (res.error) return setError(res.error);
+      router.refresh();
+    });
+  };
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1 sm:max-w-sm">
-        {(["todo", "all"] as const).map((f) => (
+      <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1 sm:max-w-md">
+        {(Object.keys(tabs) as (keyof typeof tabs)[]).map((f) => (
           <button
             key={f}
             type="button"
             onClick={() => setFilter(f)}
-            className={`rounded-lg px-3 py-2 text-sm font-medium ${filter === f ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"}`}
+            className={`rounded-lg px-1 py-2 text-xs font-medium sm:text-sm ${filter === f ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"}`}
           >
-            {f === "todo" ? `ต้องทำ (${pending.length})` : `ทั้งหมด (${items.length})`}
+            {tabs[f]}
           </button>
         ))}
       </div>
       <label className="relative block sm:max-w-md">
         <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-        <Input className="h-9 pl-8" placeholder="ค้นรหัสหรือชื่อฟอร์ม" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <Input className="h-9 pl-8" placeholder="ค้นรหัสหรือชื่อ" value={query} onChange={(e) => setQuery(e.target.value)} />
       </label>
-      {list.length === 0 && <EmptyState icon={Search} title={filter === "todo" && !q ? "ไม่มีรายการค้าง" : "ไม่พบแบบฟอร์ม"} />}
+      {filter === "records" && (
+        <>
+          <p className="text-xs text-muted-foreground">บันทึกที่ PM ให้เก็บโดยไม่มีแบบฟอร์ม ถ้า PM ตัดรายการไหนออกให้กด &ldquo;ซ่อน&rdquo; — บันทึกที่ส่งแล้วยังอยู่</p>
+          <Button type="button" size="sm" className="self-start" onClick={() => setEditing(NEW_RECORD)}>
+            <Plus className="h-3.5 w-3.5" /> เพิ่มรายการ
+          </Button>
+        </>
+      )}
+      {error && <p className="text-sm text-danger">{error}</p>}
+      {list.length === 0 && <EmptyState icon={Search} title={filter === "todo" && !q ? "ไม่มีรายการค้าง" : "ไม่พบรายการ"} />}
       {list.length > 0 && (
         <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
           {list.map((i) => (
-            <li key={i.docCode} className="flex flex-col gap-2 px-3 py-2.5 md:flex-row md:items-center">
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-medium text-primary">{i.docCode}</p>
+            <li key={i.docCode ?? i.ruleKey} className="flex flex-col gap-2 px-3 py-2.5 md:flex-row md:items-center">
+              <div className={`min-w-0 flex-1 ${i.hidden ? "opacity-60" : ""}`}>
+                <p className="text-xs font-medium text-primary">{i.docCode ?? i.pmCode}</p>
                 <p className="text-sm text-foreground">{i.title}</p>
                 <p className="mt-0.5 break-words text-xs text-muted-foreground">
                   {i.system ? "ทำในระบบ" : i.current ? `${i.location} · เก็บ ${i.current.keepText}` : "ยังไม่เปิดรับส่ง"}
@@ -78,6 +112,7 @@ export function RuleSettings({ items, drives }: { items: RuleItem[]; drives: str
                 <div className="mt-1 flex flex-wrap gap-1">
                   {!i.system && !i.current && <span className="rounded-full bg-danger/10 px-2 py-0.5 text-[11px] font-medium text-danger">ยังไม่ตั้งที่เก็บ</span>}
                   {!i.system && !i.hasEditable && <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning">ไม่มีไฟล์ Word/Excel</span>}
+                  {i.hidden && <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">ซ่อนอยู่</span>}
                   {i.webSet && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">ตั้งจากหน้าเว็บ</span>}
                 </div>
               </div>
@@ -91,6 +126,27 @@ export function RuleSettings({ items, drives }: { items: RuleItem[]; drives: str
                   <Button type="button" size="sm" variant={i.current ? "outline" : "default"} onClick={() => setEditing(i)}>
                     {i.current ? "แก้" : "ตั้งที่เก็บ"}
                   </Button>
+                  {i.kind === "record" && (
+                    <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => run(() => setRecordHidden(i.ruleKey!, !i.hidden))}>
+                      {i.hidden ? "นำกลับมา" : "ซ่อน"}
+                    </Button>
+                  )}
+                  {i.kind === "record" && !i.inFile && (
+                    confirmKey === i.ruleKey ? (
+                      <>
+                        <button type="button" className="text-xs text-danger" disabled={busy} onClick={() => run(() => resetRecordRule(i.ruleKey!))}>
+                          ยืนยันลบ
+                        </button>
+                        <button type="button" className="text-xs text-muted-foreground" onClick={() => setConfirmKey(null)}>
+                          ยกเลิก
+                        </button>
+                      </>
+                    ) : (
+                      <button type="button" className="text-xs text-muted-foreground hover:text-danger" onClick={() => setConfirmKey(i.ruleKey)}>
+                        ลบ
+                      </button>
+                    )
+                  )}
                 </div>
               )}
             </li>
@@ -99,7 +155,7 @@ export function RuleSettings({ items, drives }: { items: RuleItem[]; drives: str
       )}
       <Dialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)}>
         <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
-          {editing && <RuleForm key={editing.docCode} item={editing} drives={drives} onDone={() => setEditing(null)} />}
+          {editing && <RuleForm key={editing.docCode ?? editing.ruleKey ?? "new"} item={editing} drives={drives} pms={pms} onDone={() => setEditing(null)} />}
         </DialogContent>
       </Dialog>
     </div>
@@ -160,9 +216,11 @@ function FolderPicker({ drive, folder, onChange }: { drive: string; folder: stri
   );
 }
 
-function RuleForm({ item, drives, onDone }: { item: RuleItem; drives: string[]; onDone: () => void }) {
+function RuleForm({ item, drives, pms, onDone }: { item: RuleItem; drives: string[]; pms: Pm[]; onDone: () => void }) {
   const router = useRouter();
   const c = item.current;
+  const [title, setTitle] = useState(item.title);
+  const [pmCode, setPmCode] = useState(item.pmCode);
   const inYears = !!c?.months && c.months % 12 === 0;
   const [drive, setDrive] = useState(c ? (c.byDepartment ? DEPT : c.drive) : "");
   const [folder, setFolder] = useState<string[]>(c?.folder ?? []);
@@ -188,12 +246,15 @@ function RuleForm({ item, drives, onDone }: { item: RuleItem; drives: string[]; 
 
   return (
     <form
-      className="flex flex-col gap-3"
+      className="flex min-w-0 flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
         run(() =>
           saveRecordRule({
             docCode: item.docCode,
+            ruleKey: item.ruleKey,
+            title,
+            pmCode,
             byDepartment: drive === DEPT,
             drive: drive === DEPT ? "" : drive,
             folder,
@@ -208,10 +269,27 @@ function RuleForm({ item, drives, onDone }: { item: RuleItem; drives: string[]; 
       }}
     >
       <DialogHeader>
-        <DialogTitle className="pr-8 leading-snug">
-          {item.docCode} {item.title}
-        </DialogTitle>
+        <DialogTitle className="pr-8 leading-snug">{item.docCode ? `${item.docCode} ${item.title}` : item.ruleKey ? item.title : "เพิ่มรายการบันทึก"}</DialogTitle>
       </DialogHeader>
+
+      {item.kind === "record" && (
+        <div className="flex flex-col gap-1.5">
+          <Label>ชื่อรายการ</Label>
+          <Input className="h-9" placeholder="เช่น รายงานการประชุมฝ่าย" value={title} onChange={(e) => setTitle(e.target.value)} />
+        </div>
+      )}
+      <div className="flex flex-col gap-1.5">
+        <Label>อยู่ในกลุ่มระเบียบ (PM)</Label>
+        <select className={selectClass} value={pmCode} onChange={(e) => setPmCode(e.target.value)}>
+          <option value="">เลือกระเบียบ</option>
+          {item.pmCode && !pms.some((p) => p.code === item.pmCode) && <option value={item.pmCode}>{item.pmCode} (ยังไม่ประกาศใช้)</option>}
+          {pms.map((p) => (
+            <option key={p.code} value={p.code}>
+              {p.code} {p.title}
+            </option>
+          ))}
+        </select>
+      </div>
 
       {item.locked ? (
         <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
@@ -286,7 +364,7 @@ function RuleForm({ item, drives, onDone }: { item: RuleItem; drives: string[]; 
         </span>
       </label>
 
-      {error && <p className="text-sm text-danger">{error}</p>}
+      {error && <p className="break-all text-sm text-danger">{error}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" disabled={busy}>
           {busy ? "กำลังบันทึก…" : "บันทึก"}
@@ -294,8 +372,8 @@ function RuleForm({ item, drives, onDone }: { item: RuleItem; drives: string[]; 
         <Button type="button" variant="outline" disabled={busy} onClick={onDone}>
           ยกเลิก
         </Button>
-        {item.webSet && (
-          <button type="button" disabled={busy} onClick={() => run(() => resetRecordRule(item.docCode))} className="ml-auto text-xs text-muted-foreground hover:text-danger">
+        {item.webSet && (item.kind === "form" || item.inFile) && (
+          <button type="button" disabled={busy} onClick={() => run(() => resetRecordRule(item.ruleKey!))} className="ml-auto text-xs text-muted-foreground hover:text-danger">
             {item.inFile ? "กลับไปใช้ค่าเดิม" : "ลบการตั้งค่า"}
           </button>
         )}

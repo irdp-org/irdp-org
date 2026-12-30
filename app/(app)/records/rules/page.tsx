@@ -3,7 +3,7 @@ import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentEmployee } from "@/lib/auth";
 import { ISO_DRIVE_NAMES, RECORD_RULES, recordRules, ruleForDoc, ruleSettings } from "@/lib/iso-records";
-import { LOCKED_SHAPES, ruleLocationText } from "@/lib/iso-records-shared";
+import { LOCKED_SHAPES, pmFromCode, ruleLocationText, type RecordRule } from "@/lib/iso-records-shared";
 import { isAdmin } from "@/lib/rbac";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { RuleSettings, type RuleItem } from "@/components/records/RuleSettings";
@@ -27,42 +27,61 @@ export default async function RecordRulesPage() {
   ]);
   const ruleOf = ruleForDoc(rules);
   const editable = new Set((files ?? []).map((f) => f.document_id));
-  const webSet = new Set(settings.map((s) => s.doc_code));
+  const webKeys = new Set(settings.map((r) => r.rule_key));
+  const fileKeys = new Set(RECORD_RULES.map((r) => r.key));
+  const pms = (docs ?? []).filter((d) => d.doc_type_code === "PM").map((d) => ({ code: d.doc_code, title: d.title }));
+  const published = new Set(pms.map((p) => p.code));
 
-  const items: RuleItem[] = (docs ?? [])
+  const about = (rule: RecordRule | undefined) => ({
+    ruleKey: rule?.key ?? null,
+    webSet: !!rule && webKeys.has(rule.key),
+    inFile: !!rule && fileKeys.has(rule.key),
+    locked: !!rule && LOCKED_SHAPES.includes(rule.shape),
+    hidden: !!rule?.hidden,
+    location: rule ? ruleLocationText(rule) : null,
+    current: rule
+      ? {
+          byDepartment: rule.byDepartment,
+          drive: rule.drive,
+          folder: rule.folder,
+          shape: rule.shape,
+          confidential: rule.confidential,
+          keep: (rule.retention.from === "doc_date" && rule.retention.months ? "doc_date" : rule.retention.from === "forever" ? "forever" : "manual") as "doc_date" | "forever" | "manual",
+          months: rule.retention.months,
+          keepText: rule.retention.text,
+        }
+      : null,
+  });
+
+  const forms: RuleItem[] = (docs ?? [])
     .filter((d) => (d.doc_type_code ?? (d.doc_type === "form" ? "FM" : null)) === "FM")
     .map((d) => {
       const rule = ruleOf(d.doc_code);
-      const fromFile = RECORD_RULES.find((r) => r.key === rule?.key);
+      // A variant borrowing the base form's rule has no setting of its own yet.
+      const own = rule?.docCode === d.doc_code;
       return {
+        ...about(rule),
+        kind: "form" as const,
+        ...(own ? {} : { webSet: false }),
         docCode: d.doc_code,
+        pmCode: rule?.pmCode ?? pmFromCode(d.doc_code),
         title: d.title,
         system: rule?.method === "system",
         hasEditable: editable.has(d.id),
-        webSet: webSet.has(d.doc_code),
-        inFile: !!fromFile,
-        locked: !!rule && LOCKED_SHAPES.includes(rule.shape),
-        location: rule ? ruleLocationText(rule) : null,
-        current: rule
-          ? {
-              byDepartment: rule.byDepartment,
-              drive: rule.drive,
-              folder: rule.folder,
-              shape: rule.shape,
-              confidential: rule.confidential,
-              keep: rule.retention.from === "doc_date" && rule.retention.months ? "doc_date" : rule.retention.from === "forever" ? "forever" : "manual",
-              months: rule.retention.months,
-              keepText: rule.retention.text,
-            }
-          : null,
       };
     });
+
+  // What a PM asks to keep that has no form (reports, minutes, contracts …).
+  const records: RuleItem[] = rules
+    .filter((r) => !r.formCode && r.method !== "system" && published.has(r.pmCode))
+    .sort((a, b) => a.pmCode.localeCompare(b.pmCode) || a.title.localeCompare(b.title, "th"))
+    .map((r) => ({ ...about(r), kind: "record" as const, docCode: null, pmCode: r.pmCode, title: r.title, system: false, hasEditable: true }));
 
   return (
     <div>
       <PageHeader
         title="ตั้งที่เก็บฟอร์ม"
-        description="กำหนดโฟลเดอร์และอายุการเก็บของแบบฟอร์มที่กรอกแล้ว — มีผลกับรายการที่ส่งหลังจากนี้"
+        description="กำหนดโฟลเดอร์ อายุการเก็บ และกลุ่มระเบียบของแบบฟอร์มกับบันทึก — มีผลกับรายการที่ส่งหลังจากนี้"
         action={
           <Link href="/records" className="shrink-0 text-sm text-primary hover:underline">
             กลับ
@@ -70,7 +89,7 @@ export default async function RecordRulesPage() {
         }
       />
       <div className="px-4 pb-8 md:px-6">
-        <RuleSettings items={items} drives={ISO_DRIVE_NAMES} />
+        <RuleSettings items={[...forms, ...records]} drives={ISO_DRIVE_NAMES} pms={pms} />
       </div>
     </div>
   );

@@ -480,7 +480,7 @@ async function formReminder(docCode: string): Promise<string | undefined> {
   const rule = ruleForDoc(await recordRules())(docCode);
   if (rule?.method === "system") return undefined;
   const steps = ["แนบไฟล์ Word/Excel ของฉบับนี้ที่เมนู เอกสาร QMS"];
-  if (!rule) steps.push("ตั้งที่เก็บที่เมนู แบบฟอร์มและบันทึก › ตั้งที่เก็บฟอร์ม");
+  if (!rule) steps.push("ตั้งที่เก็บที่เมนู บันทึกฟอร์ม › ตั้งที่เก็บฟอร์ม");
   return `ประกาศใช้แล้ว — อย่าลืม${steps.join(" และ")}`;
 }
 

@@ -496,8 +496,10 @@ export interface Database {
       // 0082_record_rule_settings.sql — storage/retention of forms set by the DCC on the web.
       qms_record_rules: TableShape<{
         rule_key: string;
-        doc_code: string;
+        doc_code: string | null;
         title: string;
+        pm_code: string | null;
+        hidden: boolean;
         by_department: boolean;
         drive: string;
         folder: string[];

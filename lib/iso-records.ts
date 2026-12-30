@@ -65,7 +65,7 @@ export async function publishedDocs(): Promise<Map<string, PublishedDoc>> {
 
 /** Records open for submission only while their form (or, without a form, their PM) is published. */
 export const isRuleOpen = (rule: RecordRule, published: Map<string, PublishedDoc>) =>
-  rule.method !== "system" && published.has(rule.docCode ?? rule.pmCode);
+  rule.method !== "system" && !rule.hidden && published.has(rule.docCode ?? rule.pmCode);
 
 // ── Drive folders ───────────────────────────────────────────────────────────
 const FOLDER_MIME = "application/vnd.google-apps.folder";
